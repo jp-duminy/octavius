@@ -247,6 +247,7 @@ GasData = namedtuple(
         "smoothing_lengths",
         "dust_mass",
         "metallicity",
+        "grain_masses",  # (n_gas, n_bins) dust mass per grain-size bin, (0, 0) unless extinction_law is GRAIN_BINS
         "offsets",
         "idx_sorted",
     ],
@@ -279,6 +280,8 @@ DustData = namedtuple(
     [
         "dust_curves",
         "dust_law_idx",
+        "grain_opacities_ext",  # (n_bins, n_wavelengths) optical depth per unit column, for GRAIN_BINS
+        "grain_opacities_abs",
         "gal_ssfr",
         "gal_Z",
     ],
@@ -297,6 +300,7 @@ PhotometryConstants = namedtuple(
         "Z_col_to_A_v",
         "use_cosmic_ext",
         "use_dust",
+        "use_grain_bins",
         "use_rotation",
         "keep_spectra",
         "rotation_matrices",
@@ -313,6 +317,7 @@ DUST_CURVE_IDX = {
     "LMC": 5,
     "MIX_CALZ_MW": 6,
     "COMPOSITE": 7,
+    "GRAIN_BINS": -1,  # no curve: extinction is computed from the snapshot's grain-size bins
 }
 
 LOS_AXIS_MAP = {

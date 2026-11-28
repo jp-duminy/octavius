@@ -25,7 +25,13 @@ from octavius.photometry.photometry_helpers import (
     _quintic_kernel,
     DUST_CURVE_IDX,
 )
-from octavius.photometry.photometry_computations import compute_metal_column_densities, apply_extinction_law
+from octavius.photometry.photometry_computations import (
+    compute_column_densities,
+    compute_metal_column_densities,
+    apply_extinction_law,
+    _compute_star_transmission,
+)
+from octavius.photometry.grain_optics import grain_opacities
 
 WAVELENGTHS = np.linspace(900, 30000, 500)
 
@@ -347,3 +353,104 @@ def test_madau() -> None:
 
     at_redshift_zero = extinct_madau(wavelengths=test_wavelengths, redshift=0)
     np.testing.assert_array_equal(at_redshift_zero, np.ones_like(test_wavelengths), err_msg="test_madau failed.")
+
+
+def test_grain_bin_columns() -> None:
+    """
+    Verifies that several columns at once (as for grain-size bins) each match the single metal column.
+
+    AI-generated: claude-opus-5-5
+    """
+    kernel_table = build_interpolation_table(n_bins=1000, kernel_type=0)
+    neighbour_offsets = np.array([(dx, dy) for dx in range(-1, 2) for dy in range(-1, 2)], dtype=np.int64)
+    star_pos = np.array([[500.0, 500.0, 500.0], [503.0, 501.0, 500.0]])
+    gas_pos = np.array([[500.0, 500.0, 495.0], [502.0, 499.0, 490.0]])
+    gas_mass = np.array([1.0, 2.0])
+    gas_metallicity = np.array([0.02, 0.01])
+    smoothing_lengths = np.array([10.0, 8.0])
+    geometry = dict(
+        star_pos=star_pos,
+        gas_pos=gas_pos,
+        smoothing_lengths=smoothing_lengths,
+        neighbour_offsets=neighbour_offsets,
+        gal_centre=np.array([500.0, 500.0, 500.0]),
+        kernel_table=kernel_table,
+        los_axis=2,
+        boxsize=1000.0,
+    )
+
+    Z_col = compute_metal_column_densities(gas_mass=gas_mass, gas_metallicity=gas_metallicity, **geometry)
+
+    # two columns: the metal mass, and three times it
+    metal_mass = gas_mass * gas_metallicity
+    columns = compute_column_densities(gas_column_masses=np.stack((metal_mass, 3.0 * metal_mass), axis=1), **geometry)
+
+    np.testing.assert_allclose(columns[:, 0], Z_col, rtol=1e-12)
+    np.testing.assert_allclose(columns[:, 1], 3.0 * Z_col, rtol=1e-12)
+
+
+def test_grain_opacities() -> None:
+    """
+    Checks grain opacities against Draine's tabulated efficiencies, and that an MRN size distribution placed in
+    single-size bins gives an extinction curve close to the Milky Way's.
+
+    AI-generated: claude-opus-5-5
+    """
+    # graphite, a = 0.1 micron (a table radius), lambda = 0.5623 micron (a table wavelength): Q_abs = 1.519, Q_sca = 1.726
+    kappa_ext, kappa_abs = grain_opacities(
+        radii_micron=np.array([0.1]),
+        materials=["carbonaceous"],
+        grain_density=2.4,
+        wavelengths_angstrom=np.array([5623.0]),
+    )
+    mass_per_area = 4.0 * 2.4 * 0.1e-4 / 3.0  # g/cm^2 per unit efficiency
+    np.testing.assert_allclose(kappa_abs[0, 0], 1.519 / mass_per_area, rtol=1e-3)
+    np.testing.assert_allclose(kappa_ext[0, 0], (1.519 + 1.726) / mass_per_area, rtol=1e-3)
+
+    # MRN: dn/da ~ a^-3.5 from 0.005 to 0.25 micron, in 10 single-size bins from 0.001 to 1 micron (as in KIARA)
+    radii = 10 ** np.linspace(-3, 0, 10)
+    bin_edges = radii[:, None] * 10 ** np.array([-1.0 / 6.0, 1.0 / 6.0])
+    lower = np.clip(bin_edges[:, 0], 0.005, 0.25)
+    upper = np.clip(bin_edges[:, 1], 0.005, 0.25)
+    mrn_mass = upper**0.5 - lower**0.5  # mass in each bin: integral of a^3 a^-3.5 da
+    bin_masses = np.concatenate((0.35 * mrn_mass, 0.65 * mrn_mass))  # about 1/3 of the mass in carbon
+
+    wavelengths = np.array([1500.0, 2175.0, 3650.0, 4400.0, 5500.0, 9000.0, 22000.0])
+    kappa_ext, _ = grain_opacities(
+        radii_micron=np.concatenate((radii, radii)),
+        materials=["carbonaceous"] * 10 + ["silicate"] * 10,
+        grain_density=2.4,
+        wavelengths_angstrom=wavelengths,
+    )
+    curve = bin_masses @ kappa_ext
+    curve /= curve[4]  # A_lambda / A_V
+
+    np.testing.assert_allclose(
+        curve, extinct_cardelli(wavelengths=wavelengths), rtol=0.15, atol=0.05
+    )  # MRN is low in the NIR
+    assert curve[1] > curve[2], "test_grain_opacities failed: no 2175 Angstrom bump from the graphite grains."
+
+
+def test_star_transmission() -> None:
+    """
+    Checks the transmitted and absorbed fractions of starlight through a dust screen.
+
+    AI-generated: claude-opus-5-5
+    """
+    columns = np.array([2.0, 0.5])
+    opacities_ext = np.array([[0.1, 1.0], [0.4, 2.0]])  # two columns, two wavelengths
+    opacities_abs = 0.5 * opacities_ext  # albedo of one half
+    transmission = np.empty(2)
+    absorbed_fraction = np.empty(2)
+
+    _compute_star_transmission(
+        columns=columns,
+        opacities_ext=opacities_ext,
+        opacities_abs=opacities_abs,
+        out_transmission=transmission,
+        out_absorbed_fraction=absorbed_fraction,
+    )
+
+    tau = np.array([2.0 * 0.1 + 0.5 * 0.4, 2.0 * 1.0 + 0.5 * 2.0])
+    np.testing.assert_allclose(transmission, np.exp(-tau), rtol=1e-12)
+    np.testing.assert_allclose(absorbed_fraction, 0.5 * (1.0 - np.exp(-tau)), rtol=1e-12)

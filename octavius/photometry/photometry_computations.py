@@ -98,16 +98,18 @@ def compute_photometric_properties(
         # per galaxy allocations
         spectrum_dust = np.zeros(shape=n_lambdas)
         spectrum_nodust = np.zeros(shape=n_lambdas)
+        spectrum_absorbed = np.zeros(shape=n_lambdas)  # starlight absorbed (not scattered) by dust
         extinction_curve = np.empty(shape=n_lambdas)
 
         # dust extinction/attenutation
-        apply_extinction_law(
-            out_curve=extinction_curve,
-            log_ssfr=dust_data.gal_ssfr[gal_idx],
-            log_Z_solar=dust_data.gal_Z[gal_idx],
-            dust_curves=dust_data.dust_curves,
-            dust_law=dust_data.dust_law_idx,
-        )
+        if not phot_constants.use_grain_bins:
+            apply_extinction_law(
+                out_curve=extinction_curve,
+                log_ssfr=dust_data.gal_ssfr[gal_idx],
+                log_Z_solar=dust_data.gal_Z[gal_idx],
+                dust_curves=dust_data.dust_curves,
+                dust_law=dust_data.dust_law_idx,
+            )
 
         # index mapping
         gas_start = gas_data.offsets[gal_idx]
@@ -131,16 +133,14 @@ def compute_photometric_properties(
             com_pos = gal_com_pos[gal_idx]
             gas_pos = gas_data.pos[gas_slice]
 
-        # compute metal column density
-
-        if gas_start == gas_end:
-            Z_col = np.zeros(len(star_slice), dtype=np.float64)
-        else:
-            Z_col = compute_metal_column_densities(
+        # each star's optical depth is tau(lambda) = sum_k star_columns[k] * opacities[k, lambda]
+        if phot_constants.use_grain_bins:
+            # dust mass columns of each grain-size bin; the grain opacities convert them to optical depths directly
+            grain_masses = gas_data.grain_masses[gas_slice].astype(np.float64)
+            star_columns = compute_column_densities(
                 star_pos=star_pos,
                 gas_pos=gas_pos,
-                gas_mass=gas_data.dust_mass[gas_slice],
-                gas_metallicity=gas_data.metallicity[gas_slice],
+                gas_column_masses=grain_masses,
                 smoothing_lengths=gas_data.smoothing_lengths[gas_slice],
                 gal_centre=com_pos,
                 neighbour_offsets=neighbour_offsets,
@@ -148,21 +148,45 @@ def compute_photometric_properties(
                 los_axis=phot_constants.los_axis,
                 boxsize=phot_constants.boxsize,
             )
+            opacities_ext = dust_data.grain_opacities_ext
+            opacities_abs = dust_data.grain_opacities_abs
 
-        # convert metal column density -> A_v
-        star_A_v = np.empty(shape=len(Z_col), dtype=np.float64)
-        star_A_v[:] = Z_col * phot_constants.Z_col_to_A_v
+        else:
+            # compute metal column density
+            if gas_start == gas_end:
+                Z_col = np.zeros(len(star_slice), dtype=np.float64)
+            else:
+                Z_col = compute_metal_column_densities(
+                    star_pos=star_pos,
+                    gas_pos=gas_pos,
+                    gas_mass=gas_data.dust_mass[gas_slice],
+                    gas_metallicity=gas_data.metallicity[gas_slice],
+                    smoothing_lengths=gas_data.smoothing_lengths[gas_slice],
+                    gal_centre=com_pos,
+                    neighbour_offsets=neighbour_offsets,
+                    kernel_table=kernel_table,
+                    los_axis=phot_constants.los_axis,
+                    boxsize=phot_constants.boxsize,
+                )
 
-        # Li et al. 2019 correction (https://arxiv.org/pdf/1906.09277)
-        # this is ported from Caesar cyloser, I am unsure where their coefficients come from, but I have assumed they are correct
-        if not phot_constants.use_dust:
-            for s in range(len(star_A_v)):
-                if Z_col[s] > 0.0:
-                    z_solar = Z_col[s] / phot_constants.Z_sun  # normalise
-                    dtm = 10.0 ** (dtm_slope * np.log10(z_solar) + dtm_intercept)
+            # convert metal column density -> A_v
+            star_columns = np.empty(shape=(len(Z_col), 1), dtype=np.float64)
+            star_columns[:, 0] = Z_col * phot_constants.Z_col_to_A_v
 
-                    if dtm < phot_constants.mw_dust_to_metal:
-                        star_A_v[s] *= dtm / phot_constants.mw_dust_to_metal
+            # Li et al. 2019 correction (https://arxiv.org/pdf/1906.09277)
+            # this is ported from Caesar cyloser, I am unsure where their coefficients come from, but I have assumed they are correct
+            if not phot_constants.use_dust:
+                for s in range(len(Z_col)):
+                    if Z_col[s] > 0.0:
+                        z_solar = Z_col[s] / phot_constants.Z_sun  # normalise
+                        dtm = 10.0 ** (dtm_slope * np.log10(z_solar) + dtm_intercept)
+
+                        if dtm < phot_constants.mw_dust_to_metal:
+                            star_columns[s, 0] *= dtm / phot_constants.mw_dust_to_metal
+
+            # one column (A_v) with the extinction curve as its opacity; a curve removes light, so it all counts as absorbed
+            opacities_ext = extinction_curve.reshape((1, n_lambdas))
+            opacities_abs = opacities_ext
 
         # the SSP table is spread across ~5.5k wavelengths, but most stars are clustered in a few bins
         # if you therefore sort the stars, you get a performance boost because the spectrum computations
@@ -185,8 +209,9 @@ def compute_photometric_properties(
             log_star_ages=log_ages[star_slice][ssp_order],
             log_star_metallicities=star_log_metallicities[star_slice][ssp_order],
             star_los_velocities=star_vel_los[ssp_order],
-            star_A_v=star_A_v[ssp_order],
-            attenuation_curve=extinction_curve,
+            star_columns=star_columns[ssp_order],
+            opacities_ext=opacities_ext,
+            opacities_abs=opacities_abs,
             ssp_spectra=ssp_data.spectra,
             ssp_ages=ssp_data.ages,
             ssp_metallicities=ssp_data.metallicities,
@@ -196,6 +221,7 @@ def compute_photometric_properties(
             log_split_age=log_split_age,
             out_spectrum_dust=spectrum_dust,
             out_spectrum_nodust=spectrum_nodust,
+            out_spectrum_absorbed=spectrum_absorbed,
         )
 
         # absolute magnitudes
@@ -238,8 +264,7 @@ def compute_photometric_properties(
 
         # dust-reprocessed luminosity
         luminosity_fir[gal_idx] = compute_fir_luminosity(
-            spectrum_dust=spectrum_dust,
-            spectrum_nodust=spectrum_nodust,
+            spectrum_absorbed=spectrum_absorbed,
             bin_weights=delta_nu,
         )
 
@@ -280,8 +305,9 @@ def compute_spectrum(
     log_star_ages: np.ndarray,
     log_star_metallicities: np.ndarray,
     star_los_velocities: np.ndarray,
-    star_A_v: np.ndarray,
-    attenuation_curve: np.ndarray,
+    star_columns: np.ndarray,
+    opacities_ext: np.ndarray,
+    opacities_abs: np.ndarray,
     ssp_spectra: np.ndarray,
     ssp_ages: np.ndarray,
     ssp_metallicities: np.ndarray,
@@ -291,20 +317,34 @@ def compute_spectrum(
     log_split_age: float,
     out_spectrum_dust: np.ndarray,
     out_spectrum_nodust: np.ndarray,
+    out_spectrum_absorbed: np.ndarray,
 ) -> None:
     """
-    Computes the spectrum for a galaxy from its individual stars; writes in-place to the two output arrays.
+    Computes the spectrum for a galaxy from its individual stars; writes in-place to the three output arrays (with
+    dust, without dust, and the starlight absorbed by dust). Each star's optical depth is
+    tau(lambda) = sum_k star_columns[k] * opacities_ext[k, lambda], and likewise for absorption alone.
     """
     n_wave = len(wavelengths)
     n_stars = len(star_masses)
     star_spectrum = np.empty(
         shape=n_wave, dtype=np.float64
     )  # this allocation is a bit expensive (every star in every galaxy x 5000)
+    transmission = np.empty(shape=n_wave, dtype=np.float64)
+    absorbed_fraction = np.empty(shape=n_wave, dtype=np.float64)
     out_spectrum_dust[:] = 0.0  # we reuse the output arrays, so set them equal to zero at instantiation
     out_spectrum_nodust[:] = 0.0
+    out_spectrum_absorbed[:] = 0.0
 
     # NOTE: work in logspace for the whole loop
     for i in range(n_stars):
+        _compute_star_transmission(
+            columns=star_columns[i],
+            opacities_ext=opacities_ext,
+            opacities_abs=opacities_abs,
+            out_transmission=transmission,
+            out_absorbed_fraction=absorbed_fraction,
+        )
+
         log_star_age = log_star_ages[i]
         los_velocity = star_los_velocities[i]
         shift_factor = 1.0 + los_velocity / c_kms  # for doppler shift
@@ -347,11 +387,12 @@ def compute_spectrum(
                     star_spectrum=star_spectrum,
                     wavelengths=wavelengths,
                     shift_factor=shift_factor,
-                    A_v=star_A_v[i],
-                    attenuation_curve=attenuation_curve,
+                    transmission=transmission,
+                    absorbed_fraction=absorbed_fraction,
                     mass=split_mass,
                     out_spectrum_dust=out_spectrum_dust,
                     out_spectrum_nodust=out_spectrum_nodust,
+                    out_spectrum_absorbed=out_spectrum_absorbed,
                 )
 
         else:  # otherwise don't bother
@@ -371,29 +412,29 @@ def compute_spectrum(
                 star_spectrum=star_spectrum,
                 wavelengths=wavelengths,
                 shift_factor=shift_factor,
-                A_v=star_A_v[i],
-                attenuation_curve=attenuation_curve,
+                transmission=transmission,
+                absorbed_fraction=absorbed_fraction,
                 mass=formation_mass,
                 out_spectrum_dust=out_spectrum_dust,
                 out_spectrum_nodust=out_spectrum_nodust,
+                out_spectrum_absorbed=out_spectrum_absorbed,
             )
 
 
 @njit(cache=True)
 def compute_fir_luminosity(
-    spectrum_dust: np.ndarray,
-    spectrum_nodust: np.ndarray,
+    spectrum_absorbed: np.ndarray,
     bin_weights: np.ndarray,
 ) -> float:
     """
     Returns:
 
-    - luminosity_fir: the dust-reprocessed luminosity.
+    - luminosity_fir: the dust-reprocessed luminosity (the starlight absorbed by dust).
     """
     luminosity_fir = 0.0
 
-    for i in range(len(spectrum_dust)):
-        luminosity_fir += (spectrum_nodust[i] - spectrum_dust[i]) * bin_weights[i]
+    for i in range(len(spectrum_absorbed)):
+        luminosity_fir += spectrum_absorbed[i] * bin_weights[i]
 
     return luminosity_fir
 
@@ -442,11 +483,12 @@ def _compute_doppler_shift(
     star_spectrum: np.ndarray,
     wavelengths: np.ndarray,
     shift_factor: float,
-    A_v: float,
-    attenuation_curve: np.ndarray,
+    transmission: np.ndarray,
+    absorbed_fraction: np.ndarray,
     mass: float,
     out_spectrum_dust: np.ndarray,
     out_spectrum_nodust: np.ndarray,
+    out_spectrum_absorbed: np.ndarray,
 ) -> None:
     """
     Computes the Doppler shift for a star and writes in-place to the out spectra.
@@ -464,11 +506,58 @@ def _compute_doppler_shift(
         if j < n_wave - 1 and abs(wavelengths[j + 1] - target_wavelength) < abs(wavelengths[j] - target_wavelength):
             j += 1
 
-        dust_correction = np.exp(-A_v * attenuation_curve[i])
-
         spectrum = star_spectrum[i]
-        out_spectrum_dust[j] += mass * dust_correction * spectrum
+        out_spectrum_dust[j] += mass * transmission[i] * spectrum
         out_spectrum_nodust[j] += mass * spectrum
+        out_spectrum_absorbed[j] += mass * absorbed_fraction[i] * spectrum
+
+
+@njit(cache=True)
+def _compute_star_transmission(
+    columns: np.ndarray,
+    opacities_ext: np.ndarray,
+    opacities_abs: np.ndarray,
+    out_transmission: np.ndarray,
+    out_absorbed_fraction: np.ndarray,
+) -> None:
+    """
+    Computes the fraction of a star's light transmitted through its dust screen, exp(-tau_ext), and the fraction
+    absorbed, (1 - exp(-tau_ext)) * tau_abs / tau_ext (the rest of the extinguished light is scattered out of the
+    line of sight). Writes in-place to the two output arrays.
+
+    AI-generated: claude-opus-5-5
+    """
+    n_columns = len(columns)
+
+    total_column = 0.0
+    for k in range(n_columns):
+        total_column += columns[k]
+
+    if total_column <= 0.0:  # no dust in front of this star
+        out_transmission[:] = 1.0
+        out_absorbed_fraction[:] = 0.0
+        return
+
+    # accumulate the optical depths in the output arrays, one column at a time (contiguous in wavelength)
+    n_wave = len(out_transmission)
+    out_transmission[:] = 0.0  # tau_ext for now
+    out_absorbed_fraction[:] = 0.0  # tau_abs for now
+    for k in range(n_columns):
+        column = columns[k]
+        if column <= 0.0:  # e.g. empty grain-size bins
+            continue
+        for i in range(n_wave):
+            out_transmission[i] += column * opacities_ext[k, i]
+            out_absorbed_fraction[i] += column * opacities_abs[k, i]
+
+    for i in range(n_wave):
+        tau_ext = out_transmission[i]
+        tau_abs = out_absorbed_fraction[i]
+        out_transmission[i] = np.exp(-tau_ext)
+        if tau_ext > 0.0:
+            out_absorbed_fraction[i] = (1.0 - out_transmission[i]) * tau_abs / tau_ext
+        else:
+            out_absorbed_fraction[i] = 0.0
 
 
 @njit(cache=True)
@@ -531,11 +620,10 @@ def compute_ab_magnitude(
 
 
 @njit(cache=True)
-def compute_metal_column_densities(
+def compute_column_densities(
     star_pos: np.ndarray,
     gas_pos: np.ndarray,
-    gas_mass: np.ndarray,
-    gas_metallicity: np.ndarray,
+    gas_column_masses: np.ndarray,
     smoothing_lengths: np.ndarray,
     neighbour_offsets: np.ndarray,
     gal_centre: np.ndarray,  # galaxy com
@@ -544,13 +632,15 @@ def compute_metal_column_densities(
     boxsize: float,
 ) -> np.ndarray:
     """
-    Computes the total metal column density from gas along the LOS for the stars in a galaxy along
-    the LOS. Returns:
+    Computes column densities of gas quantities along the LOS for the stars in a galaxy, for several quantities at
+    once (e.g. the dust mass in each grain-size bin). gas_column_masses is (n_gas, n_columns). Returns:
 
-    - Z_col: the total metal column density from gas along the LOS
+    - columns: (n_stars, n_columns) column densities along the LOS, in the units of gas_column_masses per kpc^2
+      (comoving)
     """
+    n_columns = gas_column_masses.shape[1]
     if len(star_pos) == 0 or len(gas_pos) == 0:  # avoid wasted computations if no gas (or stars)
-        return np.zeros(shape=len(star_pos), dtype=np.float64)
+        return np.zeros(shape=(len(star_pos), n_columns), dtype=np.float64)
 
     # NOTE: this internal unwrapper mutates in place, which is ok, because star/gas pos are copied slices
     unwrap_positions(positions=star_pos, centre=gal_centre, boxsize=boxsize)
@@ -569,12 +659,12 @@ def compute_metal_column_densities(
 
     n_bins = len(kernel_table) - 1
     n_stars = len(star_pos)
-    Z_col = np.zeros(shape=n_stars, dtype=np.float64)
+    columns = np.zeros(shape=(n_stars, n_columns), dtype=np.float64)
 
     # precomputed arrays + micro-optimisations for indexing in the nested loop
     inv_h = 1.0 / smoothing_lengths  # likewise for smoothing lengths
     h_sq = smoothing_lengths**2
-    gas_weights = (gas_mass * gas_metallicity) / h_sq
+    inv_h_sq = 1.0 / h_sq
 
     for i in range(n_stars):  # outer loop over stars
         # the cell in which the star lives
@@ -615,10 +705,49 @@ def compute_metal_column_densities(
                 table_idx = int(n_bins * b_over_h)
                 kernel_weight = kernel_table[table_idx]
 
-                # metal mass with kernel weight normalised to surface element
-                Z_col[i] += gas_weights[g] * kernel_weight
+                # mass with kernel weight normalised to surface element
+                surface_weight = kernel_weight * inv_h_sq[g]
+                for c in range(n_columns):
+                    columns[i, c] += gas_column_masses[g, c] * surface_weight
 
-    return Z_col
+    return columns
+
+
+@njit(cache=True)
+def compute_metal_column_densities(
+    star_pos: np.ndarray,
+    gas_pos: np.ndarray,
+    gas_mass: np.ndarray,
+    gas_metallicity: np.ndarray,
+    smoothing_lengths: np.ndarray,
+    neighbour_offsets: np.ndarray,
+    gal_centre: np.ndarray,  # galaxy com
+    kernel_table: np.ndarray,
+    los_axis: int,
+    boxsize: float,
+) -> np.ndarray:
+    """
+    Computes the total metal column density from gas along the LOS for the stars in a galaxy along
+    the LOS. Returns:
+
+    - Z_col: the total metal column density from gas along the LOS
+    """
+    metal_mass = np.empty(shape=(len(gas_mass), 1), dtype=np.float64)
+    metal_mass[:, 0] = gas_mass * gas_metallicity
+
+    columns = compute_column_densities(
+        star_pos=star_pos,
+        gas_pos=gas_pos,
+        gas_column_masses=metal_mass,
+        smoothing_lengths=smoothing_lengths,
+        neighbour_offsets=neighbour_offsets,
+        gal_centre=gal_centre,
+        kernel_table=kernel_table,
+        los_axis=los_axis,
+        boxsize=boxsize,
+    )
+
+    return columns[:, 0].copy()
 
 
 @njit(cache=True)

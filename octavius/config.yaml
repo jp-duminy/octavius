@@ -69,7 +69,7 @@ properties:
 photometry:
   bands:                      ["sdss", "all", "v"]  # auto expands filters (e.g. "sdss" will give sdss_u, sdss_g etc)
   photometry_table_path:      /path/to/photometry_table.hdf5
-  extinction_law:             COMPOSITE
+  extinction_law:             COMPOSITE  # GRAIN_BINS: from the snapshot's grain-size bins (KIARA), no assumed curve
   viewing_axis:               Z
   use_dust:                   true
   use_cosmic_extinction:      true

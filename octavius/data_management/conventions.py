@@ -44,7 +44,9 @@ VALID_SIM_TYPES = frozenset({"SIMBA", "SIMBA-C", "SWIFT-KIARA", "SWIFT-EAGLE", "
 VALID_HALO_CATS = frozenset({"SNAPSHOT", "AHF", "HBT-HERONS", "SUBFIND", "FOF", "SNAP_OR_FOF"})
 FOF_HALO_SOURCES = frozenset({"FOF", "SNAP_OR_FOF"})  # sources which may run the built-in FOF halo finder
 VALID_HALO_CENTRES = frozenset({"MIN_POT", "COM"})
-VALID_EXT_LAWS = frozenset({"COMPOSITE", "POWER_LAW", "CARDELLI", "CONROY", "CALZETTI", "MIX_CALZ_MW", "SMC", "LMC"})
+VALID_EXT_LAWS = frozenset(
+    {"COMPOSITE", "POWER_LAW", "CARDELLI", "CONROY", "CALZETTI", "MIX_CALZ_MW", "SMC", "LMC", "GRAIN_BINS"}
+)
 VALID_KERNELS = frozenset(["CUBIC", "QUINTIC"])
 VALID_VIEW_AXES = frozenset({"X", "Y", "Z"})
 BARYONIC_PTYPES = frozenset({"gas", "star", "bh"})
@@ -506,6 +508,10 @@ class SimulationAttributes:
     omega_matter_z: float
     r200_factor: float
 
+    # dust grain-size bins (single-size bins), for snapshots that have them (e.g. KIARA)
+    dust_grain_radii: np.ndarray | None = None  # micron, one radius per bin, shared by all grain materials
+    dust_grain_density: float | None = None  # g/cm^3, the simulation's grain material density
+
 
 @dataclass(frozen=True, slots=True)
 class DatasetUnits:
@@ -526,6 +532,8 @@ CODE_UNITS = {
     "mass_HI": DatasetUnits(unit=u.M_sun),  # solar masses
     "mass_H2": DatasetUnits(unit=u.M_sun),  # solar masses
     "dust_mass": DatasetUnits(unit=(u.M_sun)),  # solar masses
+    "dust_masses_carbonaceous": DatasetUnits(unit=(u.M_sun)),  # solar masses per grain-size bin
+    "dust_masses_silicate": DatasetUnits(unit=(u.M_sun)),
     "dust_mass_fractions": DatasetUnits(unit=(u.dimensionless_unscaled)),
     "species_HI": DatasetUnits(unit=u.dimensionless_unscaled),
     "species_H2": DatasetUnits(unit=u.dimensionless_unscaled),
@@ -611,6 +619,8 @@ DTYPES = {
     "vel": np.float64,
     "mass": np.float64,
     "dust_mass": np.float64,
+    "dust_masses_carbonaceous": np.float32,  # (n_gas, n_bins): float32 keeps the 2D bins light
+    "dust_masses_silicate": np.float32,
     "rho": np.float64,
     "internal_energy": np.float64,
     "sfr": np.float64,

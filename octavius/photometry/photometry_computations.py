@@ -28,6 +28,8 @@ from .photometry_helpers import (
 )
 from ..utils import unwrap_positions
 
+MAGNITUDE_TO_OPTICAL_DEPTH = 0.4 * np.log(10.0)  # tau = 0.921 A, for an extinction A in magnitudes
+
 
 @njit(cache=True, parallel=True)
 def compute_photometric_properties(
@@ -169,9 +171,9 @@ def compute_photometric_properties(
                     boxsize=phot_constants.boxsize,
                 )
 
-            # convert metal column density -> A_v
+            # convert metal column density -> A_v (magnitudes) -> tau_v: the light transmitted is 10^(-0.4 A_v) = exp(-tau_v)
             star_columns = np.empty(shape=(len(Z_col), 1), dtype=np.float64)
-            star_columns[:, 0] = Z_col * phot_constants.Z_col_to_A_v
+            star_columns[:, 0] = Z_col * phot_constants.Z_col_to_A_v * MAGNITUDE_TO_OPTICAL_DEPTH
 
             # Li et al. 2019 correction (https://arxiv.org/pdf/1906.09277)
             # this is ported from Caesar cyloser, I am unsure where their coefficients come from, but I have assumed they are correct
@@ -184,7 +186,7 @@ def compute_photometric_properties(
                         if dtm < phot_constants.mw_dust_to_metal:
                             star_columns[s, 0] *= dtm / phot_constants.mw_dust_to_metal
 
-            # one column (A_v) with the extinction curve as its opacity; a curve removes light, so it all counts as absorbed
+            # one column (tau_v) with the extinction curve (A_lambda / A_v = tau_lambda / tau_v) as its opacity; a curve removes light, so it all counts as absorbed
             opacities_ext = extinction_curve.reshape((1, n_lambdas))
             opacities_abs = opacities_ext
 

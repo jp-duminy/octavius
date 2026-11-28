@@ -26,7 +26,18 @@ logger = get_logger()
 
 # for config parsing
 CONFIG_FIELDS = frozenset(
-    {"thresholds", "physics", "radio", "fof6d", "fof_haloes", "properties", "photometry", "parallelism", "logging"}
+    {
+        "thresholds",
+        "physics",
+        "radio",
+        "fof6d",
+        "fof_haloes",
+        "properties",
+        "photometry",
+        "xray",
+        "parallelism",
+        "logging",
+    }
 )
 FILEPATHS = frozenset({"snapshot_path", "output_dir", "halo_catalogue_path", "photometry_table_path"})
 VALID_SIM_TYPES = frozenset({"SIMBA", "SIMBA-C", "SWIFT-KIARA", "SWIFT-EAGLE", "SWIFT-COLIBRE", "TNG"})
@@ -50,10 +61,17 @@ ALWAYS_POSITIVE = frozenset(
         "sfr_massive_star_fraction",
         "jet_bh_mass_min",
         "jet_fedd_max",
+        "xray_temperature_min",
+        "xray_density_max",
+        "xray_solar_metallicity",
+        "xray_tsl_temperature_min",
     }
 )
 
+VALID_LX_FRAMES = frozenset({"REST", "OBSERVED"})
+
 VALID_ENTRIES: dict[str, frozenset[str]] = {
+    "lx_frame": VALID_LX_FRAMES,
     "simulation_type": VALID_SIM_TYPES,
     "halo_id_source": VALID_HALO_CATS,
     "extinction_law": VALID_EXT_LAWS,
@@ -166,6 +184,13 @@ class OctaviusConfig:
     split_age: float = 0.01
     _keep_spectra: bool = False  # used for standalone photometry, not in YAML file
 
+    lx_bands: list[list[float]] = field(default_factory=lambda: [[0.5, 2.0]])  # keV: catalogue and spectral-fit bands
+    lx_frame: str = "REST"  # spectral fits; REST: emitted between the energies (K-corrected); OBSERVED: observed
+    xray_temperature_min: float = 2.0e5  # K; X-ray emitting gas is hotter than this...
+    xray_density_max: float = 0.01  # ...less dense than this (in proton masses per cm^3), not star-forming nor a wind
+    xray_solar_metallicity: float = 0.01295  # Z_sun converting metal mass fractions for the APEC table (as yt, pyXSIM)
+    xray_tsl_temperature_min: float = 5.8e6  # K (0.5 keV); only hotter gas enters the spectroscopic-like temperature
+
     terminal_output_level: str = "INFO"
     keep_logs: bool = False
     quiet: bool = False
@@ -197,6 +222,10 @@ class OctaviusConfig:
                 raise ValueError(
                     f"'{user_entered}' is not a valid choice; please select from {', '.join(valid_entries)}."
                 )
+
+        for band in self.lx_bands:
+            if len(band) != 2 or not 0 < band[0] < band[1]:
+                raise ValueError(f"'lx_bands' entries must be [emin, emax] with 0 < emin < emax (keV), not {band}.")
 
         if self.halo_attach_ptypes is not None:
             invalid = set(self.halo_attach_ptypes) - BARYONIC_PTYPES
@@ -247,6 +276,15 @@ class OctaviusConfig:
 
             names, lambda_effs = read_filter_names(self.photometry_table_path)
             object.__setattr__(self, "bands", resolve_band_names(self.bands, names, lambda_effs))
+
+    @property
+    def lx_band_names(self) -> list[str]:
+        """
+        Names of the X-ray luminosity bands, e.g. "0.5_2" for [0.5, 2.0] keV (giving the catalogue column Lx_0.5_2keV).
+
+        AI-generated: claude-opus-5-5
+        """
+        return [f"{emin:g}_{emax:g}" for emin, emax in self.lx_bands]
 
     @classmethod
     def from_yaml(cls, config_path: Path | str, **overrides: Any) -> OctaviusConfig:
@@ -505,6 +543,7 @@ CODE_UNITS = {
     "bhmass": DatasetUnits(unit=u.M_sun),  # solar masses
     "bhmdot": DatasetUnits(unit=(u.M_sun / u.yr)),  # solar masses/yr
     "smoothing_length": DatasetUnits(unit=u.kpc, a_exponent=1),  # ckpc
+    "wind_delay_time": DatasetUnits(unit=u.Gyr),  # time left as a decoupled wind particle (0 if not a wind)
 }
 
 # element symbols keyed by their full names (as SWIFT names its element columns), up to germanium to cover Chem5
@@ -583,6 +622,7 @@ DTYPES = {
     "bhmass": np.float64,
     "bhmdot": np.float64,
     "smoothing_length": np.float64,
+    "wind_delay_time": np.float64,
     # NOTE: external halo readers (AHF) sometimes store absurdly large integers for HIDs
     "HaloID": np.int64,
     "GalID": np.int64,
@@ -622,6 +662,7 @@ def gadget_unit_conversion_factor(dataset: str, h: float, a: float) -> float:
         "electron_abundance": (u.dimensionless_unscaled),
         "dust_mass": (1e10 * u.M_sun / h),
         "smoothing_length": (u.kpc * a / h),
+        "wind_delay_time": (u.kpc / (u.km / u.s) / h),  # GIZMO code time unit
     }
 
     snap_unit = conversions[dataset]

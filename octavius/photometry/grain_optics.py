@@ -175,3 +175,46 @@ def grain_opacities(
             kappa_ext[bin_idx] = (q_abs + q_sca) / mass_per_area
 
     return kappa_ext, kappa_abs
+
+
+def galaxy_extinction_curves(
+    grain_masses: np.ndarray,
+    offsets: np.ndarray,
+    kappa_ext: np.ndarray,
+    kappa_abs: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Computes the opacity of each galaxy's dust, weighting each grain-size bin's opacity by the galaxy's dust mass in
+    that bin. This is the extinction law of the galaxy's grain mixture, independent of where the dust lies relative to
+    the stars.
+
+    Parameters
+    ----------
+    grain_masses: np.ndarray
+        (n_gas, n_bins) dust mass per grain-size bin of the galaxies' gas, concatenated galaxy by galaxy.
+    offsets: np.ndarray
+        (n_galaxies + 1) offsets such that grain_masses[offsets[i] : offsets[i + 1]] belongs to galaxy i.
+    kappa_ext, kappa_abs: np.ndarray
+        (n_bins, n_wavelengths) mass extinction and absorption coefficients of each bin, in cm^2/g.
+
+    Returns
+    -------
+    galaxy_kappa_ext, galaxy_kappa_abs: np.ndarray
+        (n_galaxies, n_wavelengths) mass extinction and absorption coefficients of each galaxy's dust, in cm^2/g
+        (NaN for galaxies without dust in the bins).
+    galaxy_grain_masses: np.ndarray
+        (n_galaxies, n_bins) the dust mass in each bin, summed over each galaxy's gas.
+
+    AI-generated: claude-opus-5-5
+    """
+    n_galaxies = len(offsets) - 1
+    galaxy_grain_masses = np.zeros((n_galaxies, grain_masses.shape[1]))
+
+    for galaxy_idx in range(n_galaxies):
+        galaxy_grain_masses[galaxy_idx] = grain_masses[offsets[galaxy_idx] : offsets[galaxy_idx + 1]].sum(axis=0)
+
+    total_dust = galaxy_grain_masses.sum(axis=1, keepdims=True)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        mass_fractions = np.where(total_dust > 0.0, galaxy_grain_masses / total_dust, np.nan)
+
+    return mass_fractions @ kappa_ext, mass_fractions @ kappa_abs, galaxy_grain_masses

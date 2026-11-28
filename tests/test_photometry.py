@@ -31,7 +31,7 @@ from octavius.photometry.photometry_computations import (
     apply_extinction_law,
     _compute_star_transmission,
 )
-from octavius.photometry.grain_optics import grain_opacities
+from octavius.photometry.grain_optics import grain_opacities, galaxy_extinction_curves
 
 WAVELENGTHS = np.linspace(900, 30000, 500)
 
@@ -454,3 +454,29 @@ def test_star_transmission() -> None:
     tau = np.array([2.0 * 0.1 + 0.5 * 0.4, 2.0 * 1.0 + 0.5 * 2.0])
     np.testing.assert_allclose(transmission, np.exp(-tau), rtol=1e-12)
     np.testing.assert_allclose(absorbed_fraction, 0.5 * (1.0 - np.exp(-tau)), rtol=1e-12)
+
+
+def test_galaxy_extinction_curves() -> None:
+    """
+    Checks that a galaxy's dust opacity is its bins' opacities weighted by its dust mass in each bin.
+
+    AI-generated: claude-opus-5-5
+    """
+    kappa_ext = np.array([[1.0, 2.0, 3.0], [10.0, 20.0, 30.0]])  # two bins, three wavelengths
+    kappa_abs = 0.5 * kappa_ext
+
+    # galaxy 0: two gas particles, all dust in bin 0; galaxy 1: one particle, 1:3 in bins 0 and 1; galaxy 2: no dust
+    grain_masses = np.array([[1.0, 0.0], [2.0, 0.0], [1.0, 3.0], [0.0, 0.0]])
+    offsets = np.array([0, 2, 3, 4])
+
+    galaxy_kappa_ext, galaxy_kappa_abs, galaxy_grain_masses = galaxy_extinction_curves(
+        grain_masses=grain_masses, offsets=offsets, kappa_ext=kappa_ext, kappa_abs=kappa_abs
+    )
+
+    np.testing.assert_allclose(galaxy_grain_masses, [[3.0, 0.0], [1.0, 3.0], [0.0, 0.0]])
+    np.testing.assert_allclose(galaxy_kappa_ext[0], kappa_ext[0])
+    np.testing.assert_allclose(galaxy_kappa_ext[1], 0.25 * kappa_ext[0] + 0.75 * kappa_ext[1])
+    np.testing.assert_allclose(galaxy_kappa_abs[1], 0.5 * galaxy_kappa_ext[1])
+    assert np.all(np.isnan(galaxy_kappa_ext[2])), (
+        "test_galaxy_extinction_curves failed: a dustless galaxy should be NaN."
+    )

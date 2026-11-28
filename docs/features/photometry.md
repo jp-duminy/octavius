@@ -41,6 +41,18 @@ Standalone photometry allows you to:
 
 Please see the {ref}`configuration documentation <photometry-parameters>` for more information.
 
+## Extinction from Grain-Size Bins
+
+For simulations that follow dust grain sizes (e.g. KIARA, with 10 silicate and 10 carbonaceous grain-size bins), setting `extinction_law: GRAIN_BINS` computes the extinction to each star from the snapshot's own grains, with no assumed extinction curve. The optical depth to a star is
+
+$$\tau_\lambda = \sum_k \Sigma_k \, \kappa_k(\lambda), \qquad \kappa_k(\lambda) = \frac{3\,Q_{\rm ext}(a_k, \lambda)}{4\,\rho\,a_k},$$
+
+where $\Sigma_k$ is the dust mass column of bin $k$ in front of the star and $\kappa_k$ its mass opacity.
+
+- Each bin is a single grain radius $a_k$, as in the simulation, and $\rho$ is the simulation's grain density; both are read from the snapshot.
+- The efficiencies $Q$ are B. T. Draine's for graphite (Draine & Lee 1984; Laor & Draine 1993) and smoothed astronomical silicate (Weingartner & Draine 2001), shipped with Octavius. Carbonaceous grains are treated as graphite, which gives the 2175 Å bump.
+- Each star's dust acts as a screen: scattered light is lost from the line of sight, and none is scattered back into it. `luminosity_fir` counts only the absorbed light.
+
 ## Galaxy Outputs
 
 Magnitudes:

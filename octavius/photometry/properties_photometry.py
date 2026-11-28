@@ -7,7 +7,8 @@ Functions to handle executing the photometry pipeline (physics in photometry_com
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ..data_management import SimulationData, OctaviusConfig, GroupStore
+    from ..data_management import SimulationData, OctaviusConfig, GroupStore, ParticleStore
+    from ..data_management.conventions import SimulationAttributes, OctaviusConstants
     from .photometry_tables import PhotometryTable
 
 # other packages
@@ -37,6 +38,7 @@ from .photometry_helpers import (
     KERNEL_INT_MAP,
 )
 from .photometry_tables import read_photometry_table
+from .grain_optics import grain_opacities
 from .photometry_computations import compute_photometric_properties
 from ..data_management import CODE_UNITS
 from ..utils import guarded_divide
@@ -138,6 +140,16 @@ def run_photometry(simulation_data: SimulationData, config: OctaviusConfig) -> N
     # ascertain whether to include dust
     gas = simulation_data.particles["gas"]
     use_dust = config.use_dust and ("dust_mass" in gas.columns)  # both flags have to pass
+    use_grain_bins = config.extinction_law == "GRAIN_BINS"
+
+    if use_grain_bins:
+        grain_masses, grain_opacities_ext, grain_opacities_abs = _prepare_grain_bins(
+            gas=gas, sim=sim, wavelengths=wavelengths, constants=constants
+        )
+    else:
+        grain_masses = np.zeros(shape=(0, 0), dtype=np.float32)
+        grain_opacities_ext = np.zeros(shape=(0, 0), dtype=np.float64)
+        grain_opacities_abs = np.zeros(shape=(0, 0), dtype=np.float64)
 
     if use_dust:
         dust_mass = gas["dust_mass"]
@@ -153,6 +165,7 @@ def run_photometry(simulation_data: SimulationData, config: OctaviusConfig) -> N
         smoothing_lengths=gas["smoothing_length"],
         dust_mass=dust_mass,
         metallicity=dust_metallicity,
+        grain_masses=grain_masses,
         offsets=gas_offsets,
         idx_sorted=gas_idx,
     )
@@ -182,6 +195,7 @@ def run_photometry(simulation_data: SimulationData, config: OctaviusConfig) -> N
         Z_col_to_A_v=Z_col_to_A_v,
         use_cosmic_ext=config.use_cosmic_extinction,
         use_dust=use_dust,
+        use_grain_bins=use_grain_bins,
         use_rotation=use_rotation,
         keep_spectra=config._keep_spectra,  # use for standalone photometry only
         rotation_matrices=rotation_matrices,
@@ -190,6 +204,8 @@ def run_photometry(simulation_data: SimulationData, config: OctaviusConfig) -> N
     dust_data = DustData(
         dust_curves=dust_curves,
         dust_law_idx=DUST_CURVE_IDX[config.extinction_law],
+        grain_opacities_ext=grain_opacities_ext,
+        grain_opacities_abs=grain_opacities_abs,
         gal_ssfr=gal_ssfr,
         gal_Z=gal_Z,
     )
@@ -280,6 +296,57 @@ def _prepare_galaxy_quantities(galaxies: GroupStore, Z_sun: float) -> tuple[np.n
     gal_Z = np.log10(Z_ratio)
 
     return gal_ssfr, gal_Z
+
+
+def _prepare_grain_bins(
+    gas: ParticleStore,
+    sim: SimulationAttributes,
+    wavelengths: np.ndarray,
+    constants: OctaviusConstants,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Prepares extinction from the snapshot's dust grain-size bins: each bin is a single grain size, with Draine's
+    optical properties for its material (graphite for carbonaceous grains, astronomical silicate) and the simulation's
+    grain density. Returns:
+
+    - grain_masses: (n_gas, n_bins) dust mass per bin, carbonaceous bins first, then silicate
+    - opacities_ext: (n_bins, n_wavelengths) optical depth per unit column (Msun per comoving kpc^2), extinction
+    - opacities_abs: (n_bins, n_wavelengths) likewise for absorption alone
+
+    AI-generated: claude-opus-5-5
+    """
+    if "dust_masses_carbonaceous" not in gas.columns or "dust_masses_silicate" not in gas.columns:
+        raise ValueError(
+            "extinction_law GRAIN_BINS needs the dust mass in each grain-size bin, which this snapshot does not have."
+        )
+    if sim.dust_grain_radii is None or sim.dust_grain_density is None:
+        raise ValueError(
+            "extinction_law GRAIN_BINS needs the grain-size bin radii and grain density from the snapshot."
+        )
+
+    radii = sim.dust_grain_radii
+    n_radii = len(radii)
+    grain_masses = np.concatenate((gas["dust_masses_carbonaceous"], gas["dust_masses_silicate"]), axis=1)
+
+    if grain_masses.shape[1] != 2 * n_radii:
+        raise ValueError(f"Expected {n_radii} grain-size bins per material, found {grain_masses.shape[1] // 2}.")
+
+    kappa_ext, kappa_abs = grain_opacities(
+        radii_micron=np.concatenate((radii, radii)),
+        materials=["carbonaceous"] * n_radii + ["silicate"] * n_radii,
+        grain_density=sim.dust_grain_density,
+        wavelengths_angstrom=wavelengths,
+    )
+
+    # columns are in Msun per comoving kpc^2: convert to physical g/cm^2
+    column_to_cgs = constants.M_SUN_G * (1.0 + sim.redshift) ** 2 / constants.KPC_CM**2
+
+    logger.info(
+        f"Extinction from {2 * n_radii} grain-size bins ({radii[0]:.3g}-{radii[-1]:.3g} micron, "
+        f"grain density {sim.dust_grain_density} g/cm^3)."
+    )
+
+    return grain_masses, kappa_ext * column_to_cgs, kappa_abs * column_to_cgs
 
 
 def _build_dust_curves(wavelengths: np.ndarray, n_wavelengths: int, alpha: float) -> np.ndarray:

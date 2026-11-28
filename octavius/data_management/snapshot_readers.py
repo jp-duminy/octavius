@@ -16,9 +16,10 @@ bespoke treatments here and there with overrides and such.
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .conventions import OctaviusConstants, OctaviusConfig
+    from .conventions import OctaviusConstants, OctaviusConfig, SimulationAttributes
 
 # default libraries
+from dataclasses import replace
 from pathlib import Path
 
 # other packages
@@ -72,7 +73,33 @@ class KiaraReader(SwiftReader):
         "mass_H2": "MolecularHydrogenMasses",
         "dust_mass": "DustMasses",
         "wind_delay_time": "DecouplingDelayTimes",
+        "dust_masses_carbonaceous": "DustCarbonaceousBinMasses",  # (n_gas, n_bins) dust mass per grain-size bin
+        "dust_masses_silicate": "DustSilicateBinMasses",
     }
+
+    def read_header(self) -> SimulationAttributes:
+        """
+        Reads the SWIFT header, then the grain-size bins of KIARA's dust model when the snapshot has them.
+
+        AI-generated: claude-opus-5-5
+        """
+        attributes = super().read_header()
+
+        with h5py.File(self.snapshot_path, "r") as f:
+            subgrid = f["SubgridScheme"].attrs if "SubgridScheme" in f else {}
+            radii_key = "KIARA dust grain-size bin radii [micron]"
+            density_key = "KIARA dust grain density [g/cm^3]"
+
+            if radii_key not in subgrid or density_key not in subgrid:
+                return attributes
+
+            radii = np.asarray(subgrid[radii_key], dtype=np.float64)
+            grain_density = float(np.asarray(subgrid[density_key]).item())
+
+        logger.info(f"Found {len(radii)} dust grain-size bins ({radii[0]:.3g}-{radii[-1]:.3g} micron).")
+        self.simulation_attributes = replace(attributes, dust_grain_radii=radii, dust_grain_density=grain_density)
+
+        return self.simulation_attributes
 
 
 class EagleReader(SwiftReader):  # NOTE: currently identical to Kiara, but maintained separately to be safe

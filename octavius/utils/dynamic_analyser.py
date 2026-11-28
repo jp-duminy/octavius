@@ -289,6 +289,99 @@ class OctaviusAnalyser:
 
         return results
 
+    def compute_extinction_curves(
+        self,
+        group_indices: list[int] | np.ndarray,
+        wavelengths: np.ndarray | None = None,
+    ) -> StageResult:
+        """
+        Computes the extinction curve of the dust in each galaxy from the snapshot's grain-size bins: the opacity of
+        the galaxy's grain mixture, weighting each bin by the galaxy's dust mass in it. This is the dust's extinction
+        law, independent of where the dust lies relative to the stars. Only available with ``extinction_law:
+        GRAIN_BINS``.
+
+        Parameters
+        ----------
+        group_indices: list[int]
+            The indices into the Octavius catalogue of the galaxies to run on.
+        wavelengths: np.ndarray, optional
+            Rest-frame wavelengths in Angstrom. Defaults to those of the photometry table, as for the spectra.
+
+        Returns
+        -------
+        result: StageResult
+            Columns, aligned to group_indices (NaN for galaxies without dust in the bins):
+
+            - ``extinction_curve``: (n_galaxies, n_wavelengths) A_lambda / A_V, normalised at 5500 Angstrom
+            - ``kappa_ext``, ``kappa_abs``: (n_galaxies, n_wavelengths) extinction and absorption per gram of dust,
+              in cm^2/g
+            - ``R_V``: (n_galaxies) A_V / (A_B - A_V), with A_B at 4400 Angstrom
+            - ``grain_masses``: (n_galaxies, n_bins) dust mass per bin in Msun, carbonaceous bins then silicate
+            - ``grain_radii``: (n_bins) radius of each bin in micron
+            - ``wavelengths``: (n_wavelengths) in Angstrom
+
+        AI-generated: claude-opus-5-5
+        """
+        from ..photometry.grain_optics import grain_opacities, galaxy_extinction_curves  # avoid circular import
+
+        if self._config.extinction_law != "GRAIN_BINS":
+            raise ValueError(
+                "Extinction curves are computed from the snapshot's grain-size bins: set extinction_law to GRAIN_BINS "
+                "(e.g. analyser.update_config(extinction_law='GRAIN_BINS'))."
+            )
+
+        sim = self._reader.simulation_attributes
+        if sim.dust_grain_radii is None or sim.dust_grain_density is None:
+            raise ValueError("This snapshot has no dust grain-size bins.")
+
+        group_indices = np.sort(np.asarray(group_indices, dtype=np.int64))  # sort to avoid h5py problems
+        if "galaxies" not in self._collections:
+            raise KeyError("'galaxies' is not present in the catalogue.")
+
+        if wavelengths is None:
+            with h5py.File(self._config.photometry_table_path, "r") as f:
+                wavelengths = f["ssp"]["wavelengths"][:]
+        wavelengths = np.asarray(wavelengths, dtype=np.float64)
+
+        membership_group = self._collections["galaxies"]._data["membership"]
+        gas = self._extract_ptype(
+            ptype="gas",
+            membership_group=membership_group,
+            group_indices=group_indices,
+            columns=["dust_masses_carbonaceous", "dust_masses_silicate"],
+        )
+        grain_masses = np.concatenate(
+            (gas.columns["dust_masses_carbonaceous"], gas.columns["dust_masses_silicate"]), axis=1
+        ).astype(np.float64)
+
+        # opacities at the requested wavelengths, plus B (4400 A) and V (5500 A) for the normalisation and R_V
+        radii = sim.dust_grain_radii
+        n_radii = len(radii)
+        kappa_ext, kappa_abs = grain_opacities(
+            radii_micron=np.concatenate((radii, radii)),
+            materials=["carbonaceous"] * n_radii + ["silicate"] * n_radii,
+            grain_density=sim.dust_grain_density,
+            wavelengths_angstrom=np.concatenate((wavelengths, [4400.0, 5500.0])),
+        )
+        galaxy_kappa_ext, galaxy_kappa_abs, galaxy_grain_masses = galaxy_extinction_curves(
+            grain_masses=grain_masses, offsets=gas.offsets, kappa_ext=kappa_ext, kappa_abs=kappa_abs
+        )
+
+        kappa_b = galaxy_kappa_ext[:, -2]
+        kappa_v = galaxy_kappa_ext[:, -1]
+
+        columns = {
+            "extinction_curve": galaxy_kappa_ext[:, :-2] / kappa_v[:, None],
+            "kappa_ext": galaxy_kappa_ext[:, :-2],
+            "kappa_abs": galaxy_kappa_abs[:, :-2],
+            "R_V": kappa_v / (kappa_b - kappa_v),
+            "grain_masses": galaxy_grain_masses,
+            "grain_radii": np.concatenate((radii, radii)),
+            "wavelengths": wavelengths,
+        }
+
+        return StageResult(group_type="galaxies", group_indices=group_indices, columns=columns)
+
     def compute_ptype_specific_properties(self, group_indices: list[int] | np.ndarray, group_type: str) -> StageResult:
         """
         Runs the particle-type specific properties routine for the groups (of one group type) specified by group_indices.

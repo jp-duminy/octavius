@@ -23,6 +23,10 @@ Changes that alter the catalogue's values, its format or the Python API:
 - **Photometry out of the box:** a Chabrier (2003) IMF photometry table now ships with Octavius (31 MB; FSPS 0.5.0, C3K library, nebular emission, 159 filters) and is used when `photometry_table_path` is left blank. FSPS (the `photometry` extra) is now only needed to make new tables.
 - **`get_particle_indices()`** accepts several groups at once, returning the concatenated indices and offsets, like `get_particle_data()`.
 - **Documentation:** a reworked landing page and Getting Started pages, covering the feature list, a benchmark, memory figures and MPI guidance.
+- **Mock X-ray observations** use the APEC emissivity table shipped with Octavius (identical to yt's) instead of downloading it, so they no longer need internet access for it. `pooch` is no longer part of the `xray` extra.
+
+**Fixed**
+- `generate_test_catalogue()` failed for everyone: it looked for the config template in the repository root, and then rejected its own lowered `min_dm_per_halo`.
 
 ### Dust extinction from grain-size bins (#41), 2026-11-28
 

@@ -4,7 +4,7 @@ Octavius warmly welcomes and encourages contributions. While the development pro
 
 This guide expands on the [contributing guide](https://github.com/jp-duminy/octavius/blob/main/CONTRIBUTING.md) contained in the source repository.
 
-[Codebase Principles](principles.md)
+[Codebase Principles](principles.md): the core principles and conventions of the codebase.
 
 [Add a New Property](new_property.md): I want to add a new stage.
 

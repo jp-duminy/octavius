@@ -339,6 +339,28 @@ class SnapshotReader(ABC):
 
         return self._convert_units(dataset=dataset, values=values, conversion_factor=conversion_factor)
 
+    def read_unmapped_dataset(self, hdf5_group: str, dataset: str) -> np.ndarray:
+        """
+        Reads a whole dataset (e.g. ``pos``) in internal code units from a particle group that is not mapped to an
+        Octavius ptype, such as the low-resolution background particles (PartType2) of zoom simulations. Returns an
+        empty array if the group or dataset is not in the snapshot.
+
+        AI-generated: claude-opus-5-5
+        """
+        hdf5_name = self.dataset_map[dataset]
+
+        with h5py.File(self.snapshot_path, "r") as f:
+            if hdf5_group not in f or hdf5_name not in f[hdf5_group]:
+                return np.empty((0, 3) if dataset in ("pos", "vel") else 0, dtype=DTYPES.get(dataset, np.float64))
+
+            hdf5_dataset = f[hdf5_group][hdf5_name]
+            conversion_factor = self._unit_conversion_factor(dataset=dataset, hdf5_dataset=hdf5_dataset)
+            values = np.empty(hdf5_dataset.shape, dtype=hdf5_dataset.dtype)
+            for chunk in split_slab(slice(0, hdf5_dataset.shape[0]), self.n_io_chunks):
+                values[chunk] = hdf5_dataset[chunk]
+
+        return self._convert_units(dataset=dataset, values=values, conversion_factor=conversion_factor)
+
     def read_particle_ids(self, ptype: str) -> np.ndarray:
         """
         Reads the snapshot particle IDs for the specified ptype. Returns an array of IDs.

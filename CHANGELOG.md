@@ -10,19 +10,19 @@ Changes that alter the catalogue's values, its format or the Python API:
 
 - **Dust attenuation in photometry is 3–5% weaker** with the existing extinction laws (`COMPOSITE`, `CALZETTI`, etc.). A_V, which is in magnitudes, was used as an optical depth, which over-attenuated every star by 8.6% in magnitudes. Galaxies' extinction drops by about 0.03 mag in V and 0.04 mag in the FUV, and `luminosity_fir` by about 2%. (#41)
 - **`luminosity_fir`** now counts only the starlight absorbed by dust. With the new `GRAIN_BINS` law, light scattered out of the line of sight no longer counts; the existing curves are unaffected. (#41)
-- **`OctaviusAnalyser.get_particle_data()`:** the `group_indices` argument is renamed `group_index`, to match `get_particle_indices()`. (#??)
+- **`OctaviusAnalyser.get_particle_data()`:** the `group_indices` argument is renamed `group_index`, to match `get_particle_indices()`. (#42)
 - **Catalogue compression** is now byte shuffle plus gzip level 1 (it was gzip level 4). Files are about half the size and compress about twice as fast. Older catalogues still read normally. (#37)
-- **Photometry tables** are no longer checked against the Octavius version that made them. The log instead gives each table's FSPS version, spectral library and IMF. (#??)
+- **Photometry tables** are no longer checked against the Octavius version that made them. The log instead gives each table's FSPS version, spectral library and IMF. (#42)
 - **New catalogue columns:**
   - `L_radio_sf`, `L_radio_agn` for galaxies and haloes (#39);
   - `Lx_{emin}_{emax}keV`, `temperature_xray_weighted` and `temperature_spectroscopic_like` for haloes (#40).
 - **New configuration sections:** `radio` (#39) and `xray` (#40).
 
-### Bundled photometry table, catalogue access and documentation (#??)
+### Docs page reorganisation, bundled photometry table and catalogue access (#42), 2026-11-29
 
 - **Photometry out of the box:** a Chabrier (2003) IMF photometry table now ships with Octavius (31 MB; FSPS 0.5.0, C3K library, nebular emission, 159 filters) and is used when `photometry_table_path` is left blank. FSPS (the `photometry` extra) is now only needed to make new tables.
 - **`get_particle_indices()`** accepts several groups at once, returning the concatenated indices and offsets, like `get_particle_data()`.
-- **Documentation:** a reworked landing page and Getting Started pages, covering the feature list, a benchmark, memory figures and MPI guidance.
+- **Documentation:** a reworked landing page and Getting Started pages, covering the feature list, a benchmark, memory figures and MPI guidance; and a reorganised sidebar, with the developer guide and the standalone analysis guide split into separate pages.
 - **Mock X-ray observations** use the APEC emissivity table shipped with Octavius (identical to yt's) instead of downloading it, so they no longer need internet access for it. `pooch` is no longer part of the `xray` extra.
 
 **Fixed**

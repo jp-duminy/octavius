@@ -16,7 +16,7 @@ from .generate_snapshots import generate_swift_snapshot
 from ..log import get_logger
 
 logger = get_logger()
-config_path = Path(__file__).parent.parent.parent / "config.yaml"
+config_path = Path(__file__).parent.parent / "config.yaml"  # the config template, octavius/config.yaml
 
 
 def repack_catalogue(
@@ -90,6 +90,8 @@ def generate_test_catalogue(
         simulation_type="SWIFT-KIARA",
         halo_id_source="SNAPSHOT",
         min_dm_per_halo=0,
+        min_dm_per_halo_to_store=None,  # filled in from min_dm_per_halo again
+        compress_catalogue=False,  # a tiny file; h5repack also fails on its empty gas membership datasets
         min_stars_per_galaxy=2,
         b=1.5,
         velocity_factor=5,

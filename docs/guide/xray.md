@@ -17,7 +17,7 @@ The fitting extra adds emcee and vorbin (no XSPEC or HEASoft installation is nee
 
 ## Data files
 
-SOXS downloads the instrument files it needs (responses, backgrounds, PSFs) the first time they are used, into its data directory: your cache directory by default (e.g. `~/.cache/soxs`), or the directory given by the `SOXS_DATA_DIR` environment variable or SOXS's configuration file. yt's X-ray emissivity fields need an APEC emissivity table, which yt does not download itself, so Octavius fetches it from yt's data server into the same directory on first use. On a cluster whose compute nodes have no internet access, run a small observation on a login node first, or set `SOXS_DATA_DIR` to a directory where the files have already been downloaded.
+SOXS downloads the instrument files it needs (responses, backgrounds, PSFs) the first time they are used, into its data directory: your cache directory by default (e.g. `~/.cache/soxs`), or the directory given by the `SOXS_DATA_DIR` environment variable or SOXS's configuration file. yt's X-ray emissivity fields need an APEC emissivity table, which yt does not download itself; it ships with Octavius. On a cluster whose compute nodes have no internet access, run a small observation on a login node first, or set `SOXS_DATA_DIR` to a directory where the files have already been downloaded.
 
 ## Observing a halo
 

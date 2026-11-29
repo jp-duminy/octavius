@@ -37,6 +37,7 @@ class PipelineStage:
     cross_group_requirements: dict[str, frozenset[str]]
     needs_particle_columns: dict[str, frozenset[str]]
     optional_particle_columns: dict[str, frozenset[str]]
+    config_particle_columns: dict[tuple[str, str], dict[str, frozenset[str]]]  # (option, value) -> optional columns
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +109,13 @@ def load_internals(internals_filepath: Path, config: OctaviusConfig) -> Internal
         raw_optional = stage_config.get("optional_particle_columns", {})
         optional = {k: frozenset(v) for k, v in raw_optional.items()}
 
+        # optional columns loaded only when a config option has a given value, keyed "option=VALUE" in internals.yaml
+        raw_config_columns = stage_config.get("config_particle_columns", {})
+        config_columns = {
+            tuple(condition.split("=", 1)): {k: frozenset(v) for k, v in spec.items()}
+            for condition, spec in raw_config_columns.items()
+        }
+
         raw_cross_group = stage_config.get("cross_group_requirements", {})
         cross_groups = {k: frozenset(v) for k, v in raw_cross_group.items()}
 
@@ -119,6 +127,7 @@ def load_internals(internals_filepath: Path, config: OctaviusConfig) -> Internal
             applies_to=frozenset(stage_config["applies_to"]),
             needs_particle_columns=needed,
             optional_particle_columns=optional,
+            config_particle_columns=config_columns,
         )
 
     all_stage_outputs: set[str] = set()
@@ -201,13 +210,32 @@ def load_stage_columns(
     particles: dict[str, ParticleStore],
     reader: SnapshotReader,
     stage: PipelineStage,
+    config: OctaviusConfig,
 ) -> None:
     """
     Automatically loads data into the ParticleStores depending on what was declared
     for the stage in internals.yaml.
     """
     _load_columns(particles=particles, reader=reader, spec=stage.needs_particle_columns, optional=False)
-    _load_columns(particles=particles, reader=reader, spec=stage.optional_particle_columns, optional=True)
+    _load_columns(particles=particles, reader=reader, spec=stage_optional_columns(stage, config), optional=True)
+
+
+def stage_optional_columns(stage: PipelineStage, config: OctaviusConfig) -> dict[str, frozenset[str]]:
+    """
+    Returns a stage's optional columns, including those it only needs when a config option has a given value (e.g. the
+    grain-size bins, for extinction_law GRAIN_BINS), so they are neither looked for nor read otherwise.
+
+    AI-generated: claude-opus-5-5
+    """
+    optional = dict(stage.optional_particle_columns)
+
+    for (option, value), spec in stage.config_particle_columns.items():
+        if str(getattr(config, option)).upper() != value.upper():
+            continue
+        for ptype, columns in spec.items():
+            optional[ptype] = optional.get(ptype, frozenset()) | columns
+
+    return optional
 
 
 def release_stage_columns(
@@ -228,6 +256,9 @@ def release_stage_columns(
             future_needs.setdefault(ptype, set()).update(columns)  # have to use update due to frozenset
         for ptype, columns in stage.optional_particle_columns.items():
             future_needs.setdefault(ptype, set()).update(columns)
+        for spec in stage.config_particle_columns.values():  # whatever the config, so nothing is released too early
+            for ptype, columns in spec.items():
+                future_needs.setdefault(ptype, set()).update(columns)
 
     # determine what can be released, then drop it
     for ptype, columns in current_needs.items():

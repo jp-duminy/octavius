@@ -480,3 +480,47 @@ def test_galaxy_extinction_curves() -> None:
     assert np.all(np.isnan(galaxy_kappa_ext[2])), (
         "test_galaxy_extinction_curves failed: a dustless galaxy should be NaN."
     )
+
+
+def test_bundled_photometry_table() -> None:
+    """
+    Without a photometry_table_path, photometry uses the Chabrier table shipped with Octavius, read as float64.
+    """
+    from pathlib import Path
+
+    from octavius.data_management.conventions import OctaviusConfig
+    from octavius.photometry.photometry_tables import DEFAULT_PHOTOMETRY_TABLE, read_photometry_table
+
+    config_path = Path(__file__).parent.parent / "octavius" / "config.yaml"
+    config = OctaviusConfig.from_yaml(config_path=config_path, cores_per_rank=1, photometry_table_path=None)
+    assert config.photometry_table_path == DEFAULT_PHOTOMETRY_TABLE
+    assert DEFAULT_PHOTOMETRY_TABLE.exists()
+
+    table = read_photometry_table(DEFAULT_PHOTOMETRY_TABLE)
+    assert table.spectra.dtype == np.float64
+    assert table.spectra.shape == (len(table.metallicities), len(table.ages), len(table.wavelengths))
+    assert {"sdss_r", "v", "galex_fuv", "2mass_ks"} <= set(table.filters)
+
+
+def test_grain_bin_columns_only_with_grain_bins() -> None:
+    """
+    The grain-size bin columns are optional photometry columns only when extinction_law is GRAIN_BINS.
+
+    AI-generated: claude-opus-5-5
+    """
+    from dataclasses import replace
+    from pathlib import Path
+
+    from octavius.data_management.conventions import OctaviusConfig
+    from octavius.data_management.pipeline_management import load_internals, stage_optional_columns
+    from octavius.run_octavius import INTERNALS_PATH
+
+    config_path = Path(__file__).parent.parent / "octavius" / "config.yaml"
+    config = OctaviusConfig.from_yaml(config_path=config_path, cores_per_rank=1, photometry_table_path=None)
+    internals = load_internals(internals_filepath=INTERNALS_PATH, config=config)
+    photometry = internals.stages["photometry"]
+    grain_columns = {"dust_masses_carbonaceous", "dust_masses_silicate"}
+
+    assert not grain_columns & stage_optional_columns(photometry, config)["gas"]
+    grain_config = replace(config, extinction_law="GRAIN_BINS")
+    assert grain_columns <= stage_optional_columns(photometry, grain_config)["gas"]

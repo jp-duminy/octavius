@@ -104,6 +104,14 @@ def test_loader(mock_catalogue: h5py.File) -> None:
     particle_indices = cat.haloes.get_particle_indices("dm", group_index=0)
     assert len(particle_indices) > 0
 
+    # several haloes at once should give the same indices as one halo at a time
+    halo_list = [2, 0, 1]
+    all_indices, offsets = cat.haloes.get_particle_indices("dm", group_index=halo_list)
+    for i, halo in enumerate(halo_list):
+        np.testing.assert_array_equal(
+            all_indices[offsets[i] : offsets[i + 1]], cat.haloes.get_particle_indices("dm", group_index=halo)
+        )
+
     galaxies = cat.haloes.get_galaxies(halo_index=0)
     assert isinstance(galaxies, np.ndarray)
 
@@ -129,18 +137,18 @@ def test_get_particle_data(mock_catalogue: h5py.File) -> None:
     analyser = build_analyser(catalogue=cat)  # uses the config stored in the catalogue
 
     # one galaxy: compare against reading the whole snapshot dataset and indexing it ourselves
-    star_mass = analyser.get_particle_data(name="mass", ptype="star", group_indices=0)
+    star_mass = analyser.get_particle_data(name="mass", ptype="star", group_index=0)
     all_star_mass = analyser._reader.read_full_dataset(ptype="star", dataset="mass")
     snapshot_indices = cat.galaxies.get_particle_indices(ptype="star", group_index=0)
     np.testing.assert_allclose(star_mass, all_star_mass[snapshot_indices])
 
     # the summed particle masses should match the catalogue stellar mass
     catalogue_star_mass = cat.galaxies.get_dataset("mass_star", to_units="Msun", to_physical=True)
-    star_mass_kg = analyser.get_particle_data(name="mass", ptype="star", group_indices=0, to_units="kg")
+    star_mass_kg = analyser.get_particle_data(name="mass", ptype="star", group_index=0, to_units="kg")
     np.testing.assert_allclose(star_mass_kg.sum(), catalogue_star_mass[0] * 1.98841e30, rtol=1e-4)
 
     # several groups, including a repeated one (groups can share particles)
-    values, offsets = analyser.get_particle_data(name="mass", ptype="star", group_indices=[0, 0])
+    values, offsets = analyser.get_particle_data(name="mass", ptype="star", group_index=[0, 0])
     np.testing.assert_array_equal(offsets, [0, len(star_mass), 2 * len(star_mass)])
     np.testing.assert_allclose(values[offsets[1] : offsets[2]], star_mass)
 

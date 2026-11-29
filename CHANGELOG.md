@@ -28,6 +28,9 @@ Changes that alter the catalogue's values, its format or the Python API:
 - **`OctaviusAnalyser.count_background_particles()`** returns, for each halo, the number of low-resolution background particles (`PartType2` by default) within `r200c`, or another catalogue radius, of its centre, and -1 for haloes without that radius. Octavius otherwise does not read these particles, so this finds the haloes they contaminate. Snapshot readers gain `read_unmapped_dataset()` for particle groups that are not mapped to an Octavius ptype.
 - **Documentation:** a new [Zooms](docs/guide/analyser_zooms.md) page in the Analyser section, with the recommended settings for zoom simulations.
 
+**Fixed**
+- The mock snapshots used by the tests depended on which tests had generated snapshots before them (they shared one random number stream), so adding a test could make an unrelated one fail; here `test_nans[SIMBA-C]` found a galaxy with no V-band flux. Each mock snapshot is now the same whatever ran first.
+
 ### Docs page reorganisation, bundled photometry table and catalogue access (#42), 2026-11-29
 
 - **Photometry out of the box:** a Chabrier (2003) IMF photometry table now ships with Octavius (31 MB; FSPS 0.5.0, C3K library, nebular emission, 159 filters) and is used when `photometry_table_path` is left blank. FSPS (the `photometry` extra) is now only needed to make new tables.

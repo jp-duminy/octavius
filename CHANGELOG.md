@@ -17,6 +17,7 @@ Changes that alter the catalogue's values, its format or the Python API:
   - `L_radio_sf`, `L_radio_agn` for galaxies and haloes (#39);
   - `Lx_{emin}_{emax}keV`, `temperature_xray_weighted` and `temperature_spectroscopic_like` for haloes (#40).
 - **New configuration sections:** `radio` (#39) and `xray` (#40).
+- **New optional configuration entries:** `fof6d.linking_length_ckpc` and `fof_haloes.halo_linking_length_ckpc` set the galaxy and FOF halo linking lengths directly in comoving kpc, overriding `b` and `halo_b`. Zoom simulations need them, because the mean interparticle separation Octavius derives from the box size and particle count is many times the high-resolution spacing. Left blank, behaviour is unchanged.
 
 ### Docs page reorganisation, bundled photometry table and catalogue access (#42), 2026-11-29
 

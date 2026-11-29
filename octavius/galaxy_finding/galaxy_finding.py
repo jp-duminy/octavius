@@ -193,7 +193,11 @@ def prepare_fof6d_data(
         index_list.append(np.arange(particles[ptype].n_particles)[mask])
         hid_list.append(halo_ids[mask])
 
-    linking_length = simulation.mis * config.b
+    if config.linking_length_ckpc is not None:  # absolute value, e.g. for zooms where simulation.mis is meaningless
+        linking_length = config.linking_length_ckpc
+    else:
+        linking_length = simulation.mis * config.b
+    logger.info(f"FOF6D: position-space linking length {linking_length:.3f} ckpc.")
 
     params = FOF6DParameters(
         linking_length=linking_length,

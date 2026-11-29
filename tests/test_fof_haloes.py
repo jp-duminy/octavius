@@ -441,3 +441,35 @@ def test_stored_small_haloes_allow_lower_threshold_later(tmp_path: Path) -> None
 
     assert stored.min() == 2  # the planted group was stored
     assert n_haloes == [np.sum(stored >= 10), len(stored)]
+
+
+def test_absolute_halo_linking_length_matches_equivalent_b(tmp_path: Path) -> None:
+    """
+    Setting halo_linking_length_ckpc to halo_b times the mean DM separation gives the same haloes as halo_b does.
+
+    AI-generated: claude-opus-5-5
+    """
+    snapshot_path = tmp_path / "snapshot.hdf5"
+    generate_simba_snapshot(path=snapshot_path)
+
+    config_b = fof_config(snapshot_path, tmp_path, "SIMBA", halo_b=0.2)
+    reader = build_reader(snapshot_path=snapshot_path, constants=OctaviusConstants(), config=config_b)
+    mean_separation = reader.simulation_attributes.boxsize / np.cbrt(reader.particle_counts["dm"])
+    haloes_b = build_halo_source(config=config_b, reader=reader).read_halo_ids(ptypes=reader.available_ptypes)
+
+    config_ckpc = fof_config(
+        snapshot_path, tmp_path, "SIMBA", halo_b=0.2, halo_linking_length_ckpc=0.2 * mean_separation
+    )
+    haloes_ckpc = build_halo_source(config=config_ckpc, reader=reader).read_halo_ids(ptypes=reader.available_ptypes)
+
+    for ptype in reader.available_ptypes:
+        np.testing.assert_array_equal(haloes_ckpc.field_ids[ptype], haloes_b.field_ids[ptype])
+
+
+def test_absolute_linking_lengths_must_be_positive(tmp_path: Path) -> None:
+    """
+    AI-generated: claude-opus-5-5
+    """
+    for field_name in ("halo_linking_length_ckpc", "linking_length_ckpc"):
+        with pytest.raises(ValueError, match=field_name):
+            fof_config(tmp_path / "snapshot.hdf5", tmp_path, "SIMBA", **{field_name: -1.0})

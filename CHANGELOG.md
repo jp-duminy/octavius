@@ -27,6 +27,7 @@ Changes that alter the catalogue's values, its format or the Python API:
 
 **Fixed**
 - `generate_test_catalogue()` failed for everyone: it looked for the config template in the repository root, and then rejected its own lowered `min_dm_per_halo`.
+- The grain-size bin columns are read only when `extinction_law` is `GRAIN_BINS`. Without that, snapshots lacking them logged warnings on every rank, and KIARA runs read them needlessly. Stages can now declare optional columns that depend on a config option (`config_particle_columns` in `internals.yaml`).
 
 ### Dust extinction from grain-size bins (#41), 2026-11-28
 

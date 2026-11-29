@@ -38,7 +38,7 @@ from ..data_management import (
     build_reader,
     CODE_UNITS,
 )
-from ..data_management.pipeline_management import load_internals, Internals, PipelineStage
+from ..data_management.pipeline_management import load_internals, Internals, PipelineStage, stage_optional_columns
 
 from .helpers import guarded_divide
 from ..log import get_logger, configure_logger
@@ -883,14 +883,15 @@ class OctaviusAnalyser:
         result: dict[str, list[str]] = {}
         # columns required by all ptypes (e.g. mass)
         shared_required = stage.needs_particle_columns.get("all", frozenset())
-        shared_optional = stage.optional_particle_columns.get("all", frozenset())
+        stage_optional = stage_optional_columns(stage, self._config)  # with any columns the config asks for
+        shared_optional = stage_optional.get("all", frozenset())
 
         for ptype in valid_ptypes:
             # union the shared reqs with the ptype-specific needs
             columns = shared_required | stage.needs_particle_columns.get(ptype, frozenset())
 
             # union optional columns
-            optional = shared_optional | stage.optional_particle_columns.get(ptype, frozenset())
+            optional = shared_optional | stage_optional.get(ptype, frozenset())
             columns |= {col for col in optional if self._reader.has_dataset(ptype, col)}
 
             # ensure columns are loaded in the same order

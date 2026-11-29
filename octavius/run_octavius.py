@@ -229,7 +229,9 @@ def execute_pipeline(
 
     if config.stages.get("find_galaxies", True):
         with timer("Load FOF6D columns", timings=timings):
-            load_stage_columns(particles=particles, reader=reader, stage=internals.stages["find_galaxies"])
+            load_stage_columns(
+                particles=particles, reader=reader, stage=internals.stages["find_galaxies"], config=config
+            )
         with timer("Find Galaxies", timings=timings):
             fof6d_result = find_galaxies(particles=particles, simulation=sim, config=config, constants=constants)
 
@@ -289,7 +291,7 @@ def execute_pipeline(
 
     for stage_idx, stage in enumerate(ordered_stages):
         with timer(f"Load {stage.name} data", timings=timings):
-            load_stage_columns(particles=particles, reader=reader, stage=stage)
+            load_stage_columns(particles=particles, reader=reader, stage=stage, config=config)
         with timer(f"Run {stage.name}", timings=timings):
             stage_dispatch[stage.name](simulation_data=simulation_data, config=config)
         release_stage_columns(particles=particles, current_idx=stage_idx, ordered_stages=ordered_stages)

@@ -12,6 +12,8 @@
 
 [Extinction Curves](analyser_extinction_curves.md)
 
+[Zooms](analyser_zooms.md): recommended settings for zoom simulations, and finding haloes contaminated by low-resolution particles.
+
 ```{toctree}
 :hidden:
 
@@ -21,4 +23,5 @@ analyser_local_densities
 lightcones
 xray
 analyser_extinction_curves
+analyser_zooms
 ```

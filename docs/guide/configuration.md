@@ -121,6 +121,8 @@ These set the haloes' X-ray properties in the catalogue, and the X-ray luminosit
 
 `b`: the scaling factor used to determine the position-space linking length, which is defined as $b \times \lambda$, where $\lambda$ is the mean interparticle separation (default: `0.02`).
 
+`linking_length_ckpc`: the position-space linking length in comoving $\mathrm{kpc}$, overriding `b`; needed for zoom simulations (see [Zooms](analyser_zooms.md)) (default: blank, i.e. use `b`).
+
 `velocity_factor`: the velocity factor used to determine linking in velocity space. The velocity-space analogy of linking length is defined as the velocity factor multiplied by the local velocity dispersion (default: `1.0`).
 
 `gas_criterion`: the criterion under which gas is included in the FOF6D algorithm. The algorithm will always apply a density threshold (`DENSE_ONLY`): this parameter lets you apply additional thresholds. `STARFORMING` only includes gas which has $\mathrm{SFR} > 0$; `COLD` only includes gas below the specified `T_lim`; `COLD_OR_STARFORMING` is either/or. (default: `COLD_OR_STARFORMING`).
@@ -132,6 +134,8 @@ These set the haloes' X-ray properties in the catalogue, and the X-ray luminosit
 Only used when `halo_id_source` is `FOF` (or `SNAP_OR_FOF` and the snapshot has no halo IDs). Haloes are found with a periodic 3D friends-of-friends on the DM particles; gas, stars and black holes are then assigned to the halo of their nearest DM particle within the linking length. Haloes with fewer DM particles than `min_dm_per_halo` are discarded, and FOF haloes carry no subhalo information.
 
 `halo_b`: the DM linking length as a fraction of the mean DM interparticle separation (default: `0.2`).
+
+`halo_linking_length_ckpc`: the DM linking length in comoving $\mathrm{kpc}$, overriding `halo_b`; needed for zoom simulations (see [Zooms](analyser_zooms.md)) (default: blank, i.e. use `halo_b`).
 
 `halo_attach_ptypes`: which baryonic particle types (`gas`, `star`, `bh`) are attached to the halo of their nearest DM particle. Unlisted types are given no halo, so they will be absent from halo properties and galaxy finding; e.g. leaving out `star` means no galaxies are found (default: all baryonic types).
 
@@ -147,7 +151,7 @@ Only used when `halo_id_source` is `FOF` (or `SNAP_OR_FOF` and the snapshot has 
 
 `virial_factors`: a list of the overdensity threshold(s) for which halo virial quantities are computed (default: `[200, 500, 2500]`).
 
-`halo_centre`: whether to use the position and velocity vector of the particle at the minimum potential or the centre-of-mass as the reference point for the centre of each halo (default: `MIN_POT`).
+`halo_centre`: the reference point for the centre of each halo: the particle at the minimum potential (`MIN_POT`), the centre of mass (`COM`), or a shrinking-sphere centre (`SHRINKING_SPHERE`), which finds the halo's main clump and is recommended near massive haloes and for zooms (see [Zooms](analyser_zooms.md)). The centre used is stored as `centre_pos` and `centre_vel` (default: `MIN_POT`).
 
 `distribute_halo_hydrogen`: as part of the local environment properties, assigns each galaxy a diffuse HI and H2 component determined by the closest mass-weighted distance of gas particles in the field halo which were not already assigned to galaxies (default: `False`).
 

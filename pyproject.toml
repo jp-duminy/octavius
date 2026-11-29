@@ -48,7 +48,6 @@ xray = [  # mock X-ray observations (octavius/xray, including moxha)
     "pyxsim>=4.4",
     "soxs>=5.0",
     "unyt>=3.0",
-    "pooch>=1.8",
     "regions>=0.10",
     "tqdm>=4.0",
     "matplotlib>=3.9",

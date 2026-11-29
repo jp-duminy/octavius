@@ -1624,7 +1624,7 @@ class Observation:
                     metallicity=("gas", "metallicity"),
                     redshift=self.redshift,
                     cosmology=self.ds.cosmology,
-                    data_dir=str(apec_table_dir()),  # downloaded from yt's data server on first use
+                    data_dir=str(apec_table_dir()),  # the APEC table shipped with Octavius
                 )
         required_fields = [x["field"][1] for x in self.dataset_cuts if x["field"][0] == self.generator_field]
         yt.add_particle_filter(

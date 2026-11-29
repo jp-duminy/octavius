@@ -34,6 +34,7 @@ from .aggregate_computations import (
     compute_enclosed_mass_radii,
     compute_virial_quantities,
     compute_centre_of_mass,
+    compute_shrinking_sphere_centre,
     compute_vmax_and_rmax,
     compute_radii,
 )
@@ -55,6 +56,11 @@ from ..data_management import (
 from ..log import get_logger
 
 logger = get_logger()
+
+# shrinking-sphere halo centres (halo_centre: SHRINKING_SPHERE), following Power et al. (2003)
+SHRINK_FACTOR = 0.95  # radius kept at each iteration
+SHRINK_MIN_PARTICLES = 10  # stop once fewer than max(SHRINK_MIN_PARTICLES, SHRINK_MIN_FRACTION * members) are inside
+SHRINK_MIN_FRACTION = 0.01
 
 
 def run_core_properties(simulation_data: SimulationData, config: OctaviusConfig) -> None:
@@ -169,7 +175,12 @@ def run_core_ptype_pass(
             )
             ref_pos = total_com["com_pos_total"]
             ref_vel = total_com["com_vel_total"]
+            if config.halo_centre == "SHRINKING_SPHERE":
+                ref_pos, ref_vel = _compute_shrinking_sphere_centre(
+                    particles=particles, store=store, start_pos=ref_pos, start_vel=ref_vel, boxsize=sim.boxsize
+                )
         store.write_batch(results={"_centre_pos": ref_pos, "_centre_vel": ref_vel})
+        store.write_batch(results={"centre_pos": ref_pos, "centre_vel": ref_vel})
 
     else:
         available_baryonic = [pt for pt in particles if particles[pt].is_baryonic]
@@ -519,6 +530,50 @@ def _prepare_global_minimum_potential(
     results["minpot_vel"] = best_vel
 
     return results
+
+
+def _compute_shrinking_sphere_centre(
+    particles: dict[str, ParticleStore],
+    store: GroupStore,
+    start_pos: np.ndarray,
+    start_vel: np.ndarray,
+    boxsize: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Finds the shrinking-sphere centre of each halo from all of its member particles (every ptype), starting from
+    start_pos (the total centre of mass). Returns the (n_groups, 3) centre positions and velocities.
+
+    AI-generated: claude-opus-5-5
+    """
+    n_groups = store.n_groups
+    positions, velocities, masses, group_of = [], [], [], []
+    for ptype in store.ptypes:
+        offsets, idx_sorted = store.get_particle_csr(ptype=ptype)
+        data = particles[ptype]
+        positions.append(data["pos"][idx_sorted])
+        velocities.append(data["vel"][idx_sorted])
+        masses.append(data["mass"][idx_sorted])
+        group_of.append(np.repeat(np.arange(n_groups, dtype=np.int64), np.diff(offsets)))
+
+    # gather every member of a halo together, whatever its ptype
+    group_of_all = np.concatenate(group_of)
+    order = np.argsort(group_of_all, kind="stable")
+    combined_offsets = np.zeros(n_groups + 1, dtype=np.int64)
+    combined_offsets[1:] = np.cumsum(np.bincount(group_of_all, minlength=n_groups))
+
+    return compute_shrinking_sphere_centre(
+        positions=np.ascontiguousarray(np.concatenate(positions)[order], dtype=np.float64),
+        velocities=np.ascontiguousarray(np.concatenate(velocities)[order], dtype=np.float64),
+        masses=np.ascontiguousarray(np.concatenate(masses)[order], dtype=np.float64),
+        offsets=combined_offsets,
+        start_pos=np.ascontiguousarray(start_pos, dtype=np.float64),
+        start_vel=np.ascontiguousarray(start_vel, dtype=np.float64),
+        n_groups=n_groups,
+        boxsize=boxsize,
+        shrink_factor=SHRINK_FACTOR,
+        min_particles=SHRINK_MIN_PARTICLES,
+        min_fraction=SHRINK_MIN_FRACTION,
+    )
 
 
 def _compute_counts_and_mass(
@@ -884,9 +939,10 @@ def _combine_centre_of_mass(
 
         shift = pt_com - anchor_com
         shift -= boxsize * np.round(shift / boxsize)
-        weighted_shift += pt_mass * shift
+        weighted_shift += np.where(pt_mass > 0, pt_mass * shift, 0.0)  # a ptype absent from a group adds nothing
         weighted_vel += pt_mass * pt_vel
 
+    # the CoM is the anchor plus the mass-weighted mean shift from it
     combined_com = anchor_com + guarded_divide(numerator=weighted_shift, denominator=combined_mass[:, np.newaxis])
     combined_com %= boxsize
     combined_vel = guarded_divide(numerator=weighted_vel, denominator=combined_mass[:, np.newaxis])

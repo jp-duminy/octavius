@@ -43,7 +43,7 @@ FILEPATHS = frozenset({"snapshot_path", "output_dir", "halo_catalogue_path", "ph
 VALID_SIM_TYPES = frozenset({"SIMBA", "SIMBA-C", "SWIFT-KIARA", "SWIFT-EAGLE", "SWIFT-COLIBRE", "TNG"})
 VALID_HALO_CATS = frozenset({"SNAPSHOT", "AHF", "HBT-HERONS", "SUBFIND", "FOF", "SNAP_OR_FOF"})
 FOF_HALO_SOURCES = frozenset({"FOF", "SNAP_OR_FOF"})  # sources which may run the built-in FOF halo finder
-VALID_HALO_CENTRES = frozenset({"MIN_POT", "COM"})
+VALID_HALO_CENTRES = frozenset({"MIN_POT", "COM", "SHRINKING_SPHERE"})
 VALID_EXT_LAWS = frozenset(
     {"COMPOSITE", "POWER_LAW", "CARDELLI", "CONROY", "CALZETTI", "MIX_CALZ_MW", "SMC", "LMC", "GRAIN_BINS"}
 )
@@ -103,6 +103,7 @@ class OctaviusConfig:
     -----
 
     - 'halo_b' is the linking length of the built-in FOF halo finder (halo_id_source: FOF), in units of the mean DM interparticle separation. This is usually set to 0.2.
+    - 'halo_linking_length_ckpc' and 'linking_length_ckpc' (fof6d) optionally set the FOF halo and galaxy linking lengths directly in comoving kpc, overriding 'halo_b' and 'b'. They are needed for zoom simulations, where the mean interparticle separation from the box size and particle count is far larger than the high-resolution spacing.
     - 'halo_attach_ptypes' lists the baryonic ptypes which the FOF halo finder attaches to haloes (all of them if None); unlisted ptypes are given no halo.
     - 'write_halo_ids' writes the FOF HaloIDs back into the snapshot (in its own halo ID dataset), so later runs can use halo_id_source: SNAPSHOT or SNAP_OR_FOF instead of repeating the halo finding.
     - 'min_dm_per_halo_to_store' is the smallest halo (in DM particles) written to the snapshot with write_halo_ids; it defaults to min_dm_per_halo and may only be lower, so later runs can lower min_dm_per_halo. The analysis itself always uses min_dm_per_halo.
@@ -166,11 +167,13 @@ class OctaviusConfig:
     distribute_halo_hydrogen: bool = False
 
     b: float = 0.02
+    linking_length_ckpc: float | None = None  # None means b * mean interparticle separation
     velocity_factor: float = 1.0
     subhalo_override: bool = False
     gas_criterion: str = "COLD_OR_STARFORMING"
 
     halo_b: float = 0.2
+    halo_linking_length_ckpc: float | None = None  # None means halo_b * mean DM interparticle separation
     halo_attach_ptypes: list[str] | None = None  # None attaches all baryonic ptypes
     write_halo_ids: bool = False
     min_dm_per_halo_to_store: int | None = None  # None means min_dm_per_halo
@@ -248,6 +251,12 @@ class OctaviusConfig:
             else:
                 if user_entered <= 0:
                     raise ValueError(f"'{field_name}' must be positive.")
+
+        # optional absolute linking lengths (blank in the YAML means unset)
+        for field_name in ("linking_length_ckpc", "halo_linking_length_ckpc"):
+            user_entered = getattr(self, field_name)
+            if user_entered is not None and user_entered <= 0:
+                raise ValueError(f"'{field_name}' must be positive (or left blank).")
 
         # valid permutations of simulation & halo catalogue
         sim_prefix = self.simulation_type.split("-")[0]

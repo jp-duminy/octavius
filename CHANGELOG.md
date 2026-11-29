@@ -17,6 +17,19 @@ Changes that alter the catalogue's values, its format or the Python API:
   - `L_radio_sf`, `L_radio_agn` for galaxies and haloes (#39);
   - `Lx_{emin}_{emax}keV`, `temperature_xray_weighted` and `temperature_spectroscopic_like` for haloes (#40).
 - **New configuration sections:** `radio` (#39) and `xray` (#40).
+- **New configuration options** for zoom simulations: `fof6d.linking_length_ckpc`, `fof_haloes.halo_linking_length_ckpc` and `halo_centre: SHRINKING_SPHERE` (see Zoom simulation support below).
+- **New halo catalogue columns** `centre_pos` and `centre_vel`, and the analyser method **`OctaviusAnalyser.count_background_particles()`** (see Zoom simulation support below).
+
+### Zoom simulation support
+
+- **Linking lengths in comoving kpc:** `fof6d.linking_length_ckpc` and `fof_haloes.halo_linking_length_ckpc` override `b` and `halo_b`. Zooms need them, because the mean interparticle separation Octavius derives from the box size and particle count is many times the high-resolution spacing (about 23 times for a 300-Project cluster zoom). Left blank, behaviour is unchanged.
+- **Shrinking-sphere halo centres** (`halo_centre: SHRINKING_SPHERE`, Power et al. 2003): starting from the centre of mass, the centre of mass of the members within a sphere shrunk by 5% per step, until fewer than max(10, 1% of members) remain. It finds a halo's main clump, so it is not pulled towards a massive neighbour, as the minimum of the snapshot potential (which includes the neighbour's potential) is, nor left between the clumps of a merging pair, as the centre of mass is. For a 300-Project cluster zoom at z = 0, the haloes without an r200c dropped from 1136 (`MIN_POT`) and 532 (`COM`) to 127. `MIN_POT` stays the default.
+- **`centre_pos` and `centre_vel`:** the centre used for each halo's radii, virial quantities and kinematics, whichever `halo_centre` is.
+- **`OctaviusAnalyser.count_background_particles()`** returns, for each halo, the number of low-resolution background particles (`PartType2` by default) within `r200c`, or another catalogue radius, of its centre, and -1 for haloes without that radius. Octavius otherwise does not read these particles, so this finds the haloes they contaminate. Snapshot readers gain `read_unmapped_dataset()` for particle groups that are not mapped to an Octavius ptype.
+- **Documentation:** a new [Zooms](docs/guide/analyser_zooms.md) page in the Analyser section, with the recommended settings for zoom simulations.
+
+**Fixed**
+- The mock snapshots used by the tests depended on which tests had generated snapshots before them (they shared one random number stream), so adding a test could make an unrelated one fail; here `test_nans[SIMBA-C]` found a galaxy with no V-band flux. Each mock snapshot is now the same whatever ran first.
 
 ### Docs page reorganisation, bundled photometry table and catalogue access (#42), 2026-11-29
 

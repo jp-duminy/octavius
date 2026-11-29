@@ -12,6 +12,18 @@ from pathlib import Path
 SEED = 2371434
 rng = np.random.default_rng(seed=SEED)
 
+
+def _reset_rng() -> None:
+    """
+    Restarts the random number stream, so each generated snapshot is the same whatever was generated before it (e.g.
+    by tests that ran earlier).
+
+    AI-generated: claude-opus-5-5
+    """
+    global rng
+    rng = np.random.default_rng(seed=SEED)
+
+
 SWIFT_DATASET_ATTRS: dict[str, dict[str, float]] = {
     "Coordinates": {"a-scale exponent": 1, "h-scale exponent": 0, "cgs_factor": 3.08567758e24},
     "SmoothingLengths": {"a-scale exponent": 1, "h-scale exponent": 0, "cgs_factor": 3.08567758e24},
@@ -84,6 +96,7 @@ def generate_simba_snapshot(path: Path) -> None:
     path: pathlib.Path
         Path object pointing to where the SIMBA snapshot should be written.
     """
+    _reset_rng()
     # generate the junk data
     gas_base = _generate_base_datasets(n_particles=N_GAS, halo_centres=halo_centres, halo_velocities=halo_velocities)
     dm_base = _generate_base_datasets(n_particles=N_DM, halo_centres=halo_centres, halo_velocities=halo_velocities)
@@ -168,6 +181,7 @@ def generate_swift_snapshot(path: Path, model: str = "KIARA") -> None:
     model: str
         Simulation type, according to those supported. Default ``KIARA``.
     """
+    _reset_rng()
 
     gas_base = _generate_base_datasets(n_particles=N_GAS, halo_centres=halo_centres, halo_velocities=halo_velocities)
     dm_base = _generate_base_datasets(n_particles=N_DM, halo_centres=halo_centres, halo_velocities=halo_velocities)
@@ -268,6 +282,7 @@ def generate_tng_snapshot(path: Path, subfind_path: Path) -> None:
     path: pathlib.Path
         Path object pointing to where the TNG snapshot should be written.
     """
+    _reset_rng()
     # generate base datasets then re-order for the SUBFIND matching
     gas_base = _generate_base_datasets(n_particles=N_GAS, halo_centres=halo_centres, halo_velocities=halo_velocities)
     gas_base = _tng_sort_particles(base=gas_base)

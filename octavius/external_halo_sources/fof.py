@@ -42,11 +42,17 @@ class FOFHaloSource(HaloSource):
     collective = True
 
     def __init__(
-        self, reader: SnapshotReader, b: float, min_members: int, attach_ptypes: list[str] | None = None
+        self,
+        reader: SnapshotReader,
+        b: float,
+        min_members: int,
+        attach_ptypes: list[str] | None = None,
+        linking_length: float | None = None,
     ) -> None:
 
         super().__init__(reader=reader)
         self.b = b
+        self.linking_length = linking_length  # comoving kpc; overrides b (e.g. for zooms) unless None
         self.min_members = min_members
         self.attach_ptypes = attach_ptypes  # baryonic ptypes to attach to haloes; None attaches all
 
@@ -66,6 +72,7 @@ class FOFHaloSource(HaloSource):
             dm_pos=dm_pos,
             boxsize=self.reader.simulation_attributes.boxsize,
             b=self.b,
+            linking_length=self.linking_length,
             baryon_pos=baryon_pos,
             min_members=self.min_members,
             timings=timings,
@@ -103,6 +110,7 @@ class FOFHaloSource(HaloSource):
             boxsize=self.reader.simulation_attributes.boxsize,
             comm=comm,
             b=self.b,
+            linking_length=self.linking_length,
             baryon_pos=baryon_pos,
             min_members=self.min_members,
             timings=timings,
@@ -121,6 +129,7 @@ class FOFHaloSource(HaloSource):
             HALO_ID_PROVENANCE: "FOF",
             "octavius_version": __version__,
             "halo_b": self.b,
+            "halo_linking_length_ckpc": self.linking_length if self.linking_length is not None else "None",
             "min_dm_per_halo": self.min_members,
             "halo_attach_ptypes": ",".join(self.attach_ptypes) if self.attach_ptypes is not None else "gas,star,bh",
         }
@@ -133,7 +142,8 @@ class FOFHaloSource(HaloSource):
             raise ValueError("FOF halo finding requires DM particles, but none are available in the snapshot.")
 
         n_dm = self.reader.particle_counts["dm"]
-        logger.info(f"FOF: finding haloes in {n_dm:,} DM particles (b = {self.b}, min. {self.min_members} members).")
+        linking = f"b = {self.b}" if self.linking_length is None else f"linking length {self.linking_length} ckpc"
+        logger.info(f"FOF: finding haloes in {n_dm:,} DM particles ({linking}, min. {self.min_members} members).")
 
         baryonic = [pt for pt in ptypes if pt != "dm"]
         return baryonic if self.attach_ptypes is None else [pt for pt in baryonic if pt in self.attach_ptypes]
@@ -177,7 +187,8 @@ class FOFHaloSource(HaloSource):
         if largest_fraction > LARGEST_HALO_WARNING and (comm is None or comm.rank == 0):
             logger.warning(
                 f"FOF: the largest halo holds {largest_fraction:.0%} of all DM particles, which suggests the linking "
-                f"length is too large (halo_b = {self.b}) or that positions and box size are in different units."
+                f"length is too large (halo_b = {self.b}, halo_linking_length_ckpc = {self.linking_length}) or that "
+                f"positions and box size are in different units."
             )
 
         for ptype in ptypes:  # in the same order on every rank

@@ -1,4 +1,4 @@
-# Catalogues
+# Catalog Generation
 
 For rerunning analysis routines on a catalogue, see [standalone analysis.](standalone_analysis.md)
 

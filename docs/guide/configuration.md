@@ -1,4 +1,4 @@
-# Configuration
+# YAML Configuration
 
 ## Usage
 

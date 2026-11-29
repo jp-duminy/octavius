@@ -1,4 +1,4 @@
-# Format-Specific Information
+# Format-Specific Info
 
 The internals of the pipeline are agnostic to the simulation (and halo catalogue) type which it receives: snapshot and membership data are parsed into internal data structures which follow defined conventions.
 

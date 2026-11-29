@@ -4,7 +4,7 @@ Thank you for taking the time to contribute! Octavius warmly welcomes all contri
 
 [I want a quick example](#quick-example)
 
-[Full developer manual](https://octavius.readthedocs.io/en/latest/developers/index.html)
+[Full developer manual](https://octavius.readthedocs.io/en/latest/developers/contributions.html)
 
 ## Where to Begin?
 

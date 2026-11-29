@@ -78,40 +78,27 @@ Octavius is the spiritual successor to [caesar](https://caesar.readthedocs.io/).
 :hidden:
 :caption: Getting Started
 
-getting_started/index
+getting_started/five_minute_guide
+getting_started/installation
+getting_started/quickstart
+features/index
 ```
 
 ```{toctree}
 :hidden:
 :caption: User Manual
 
-guide/index
-```
-
-```{toctree}
-:hidden:
-:caption: Features
-
-features/index
-```
-
-```{toctree}
-:hidden:
-:caption: Examples
-
+guide/catalogue_section
+guide/analyser
 examples/index
-```
-
-```{toctree}
-:hidden:
-:caption: API Reference
-
-api/index
 ```
 
 ```{toctree}
 :hidden:
 :caption: Developer Manual
 
-developers/index
+developers/contributions
+api/index
+guide/caesar_users_guide
+developers/glossary
 ```

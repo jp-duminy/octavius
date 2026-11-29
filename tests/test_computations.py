@@ -15,6 +15,7 @@ from octavius.aggregate_properties.aggregate_computations import (
     compute_enclosed_mass_radii,
     compute_virial_quantities,
     compute_centre_of_mass,
+    compute_shrinking_sphere_centre,
     compute_vmax_and_rmax,
     compute_radii,
 )
@@ -573,3 +574,81 @@ def test_xray_properties() -> None:
     with_warm_gas = compute_xray_properties(wind_delay_times=winds, **warm)
     assert with_warm_gas["Lx_0.5_2keV"][1] > 0.0
     np.testing.assert_allclose(with_warm_gas["temperature_spectroscopic_like"], [3e7, np.nan], rtol=1e-12)
+
+
+def test_shrinking_sphere_finds_dense_clump() -> None:
+    """
+    A group made of a dense main clump and a lighter diffuse clump beside it (like a merging pair), straddling the
+    periodic boundary: the centre of mass lies between them, but the shrinking sphere settles on the main clump.
+
+    AI-generated: claude-opus-5-5
+    """
+    rng = np.random.default_rng(42)
+    boxsize = 100.0
+    dense_centre = np.array([99.0, 50.0, 50.0])  # near the x boundary
+    diffuse_centre = np.array([5.0, 50.0, 50.0])  # across the boundary, 6 units away
+    dense = dense_centre + rng.normal(scale=0.2, size=(1500, 3))
+    diffuse = diffuse_centre + rng.normal(scale=2.0, size=(1000, 3))
+    positions = np.mod(np.vstack([dense, diffuse]), boxsize)
+    velocities = np.vstack([np.full((1500, 3), 10.0), np.full((1000, 3), -10.0)])
+    masses = np.ones(len(positions))
+    offsets = np.array([0, len(positions)], dtype=np.int64)
+
+    com_pos, com_vel = compute_centre_of_mass(
+        positions=positions,
+        velocities=velocities,
+        masses=masses,
+        anchor_pos=positions[:1],
+        group_mass=np.array([masses.sum()]),
+        offsets=offsets,
+        idx_sorted=np.arange(len(positions), dtype=np.int64),
+        n_groups=1,
+        boxsize=boxsize,
+    )
+    centre_pos, centre_vel = compute_shrinking_sphere_centre(
+        positions=positions,
+        velocities=velocities,
+        masses=masses,
+        offsets=offsets,
+        start_pos=com_pos,
+        start_vel=com_vel,
+        n_groups=1,
+        boxsize=boxsize,
+        shrink_factor=0.95,
+        min_particles=10,
+        min_fraction=0.01,
+    )
+
+    def periodic_distance(a: np.ndarray, b: np.ndarray) -> float:
+        delta = a - b
+        delta -= boxsize * np.round(delta / boxsize)
+        return float(np.linalg.norm(delta))
+
+    assert periodic_distance(com_pos[0], dense_centre) > 2.0  # the centre of mass misses the main clump (size 0.2)
+    assert periodic_distance(centre_pos[0], dense_centre) < 0.1
+    np.testing.assert_allclose(centre_vel[0], 10.0)  # the dense clump's velocity
+
+
+def test_shrinking_sphere_keeps_start_for_small_groups() -> None:
+    """
+    Groups with fewer members than the stopping threshold keep their starting centre.
+
+    AI-generated: claude-opus-5-5
+    """
+    positions = np.array([[1.0, 1.0, 1.0], [2.0, 2.0, 2.0]])
+    start_pos, start_vel = np.array([[1.5, 1.5, 1.5]]), np.array([[3.0, 0.0, 0.0]])
+    centre_pos, centre_vel = compute_shrinking_sphere_centre(
+        positions=positions,
+        velocities=np.zeros((2, 3)),
+        masses=np.ones(2),
+        offsets=np.array([0, 2], dtype=np.int64),
+        start_pos=start_pos,
+        start_vel=start_vel,
+        n_groups=1,
+        boxsize=10.0,
+        shrink_factor=0.95,
+        min_particles=10,
+        min_fraction=0.01,
+    )
+    np.testing.assert_array_equal(centre_pos, start_pos)
+    np.testing.assert_array_equal(centre_vel, start_vel)

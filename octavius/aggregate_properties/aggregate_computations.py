@@ -334,6 +334,88 @@ def compute_centre_of_mass(
 
 
 @njit(cache=True, parallel=True)
+def compute_shrinking_sphere_centre(
+    positions: np.ndarray,
+    velocities: np.ndarray,
+    masses: np.ndarray,
+    offsets: np.ndarray,
+    start_pos: np.ndarray,
+    start_vel: np.ndarray,
+    n_groups: int,
+    boxsize: float,
+    shrink_factor: float,
+    min_particles: int,
+    min_fraction: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Returns a tuple of (n_groups, 3) arrays of the shrinking-sphere centre positions and velocities (Power et al. 2003).
+
+    Starting from start_pos with a sphere enclosing every member, the centre is moved to the centre of mass of the
+    members within the sphere, and the sphere shrunk by shrink_factor, until fewer than max(min_particles,
+    min_fraction * n_members) members lie inside. The velocity is that of the members in the last sphere. This finds
+    the densest clump of a group, unlike the centre of mass (which can lie between clumps) and the minimum of a
+    snapshot potential (which includes the potential of neighbouring structures). Groups with too few members keep
+    start_pos and start_vel.
+
+    Positions must be contiguous per group (members of group g at offsets[g]:offsets[g + 1]).
+
+    AI-generated: claude-opus-5-5
+    """
+    centre_pos = start_pos.copy()
+    centre_vel = start_vel.copy()
+
+    for g in prange(n_groups):
+        start, stop = offsets[g], offsets[g + 1]
+        n_members = stop - start
+        n_stop = max(min_particles, int(min_fraction * n_members))
+        if n_members < n_stop or not np.isfinite(start_pos[g, 0]):
+            continue
+
+        centre = start_pos[g].copy()
+
+        # the first sphere encloses every member
+        radius2 = 0.0
+        for p in range(start, stop):
+            r2 = 0.0
+            for d in range(3):
+                dx = positions[p, d] - centre[d]
+                dx -= boxsize * np.round(dx / boxsize)
+                r2 += dx * dx
+            radius2 = max(radius2, r2)
+
+        while True:
+            mass_inside = 0.0
+            n_inside = 0
+            shift = np.zeros(3)
+            momentum = np.zeros(3)
+            for p in range(start, stop):
+                dx = np.empty(3)
+                r2 = 0.0
+                for d in range(3):
+                    dx[d] = positions[p, d] - centre[d]
+                    dx[d] -= boxsize * np.round(dx[d] / boxsize)
+                    r2 += dx[d] * dx[d]
+                if r2 <= radius2:
+                    n_inside += 1
+                    mass_inside += masses[p]
+                    for d in range(3):
+                        shift[d] += dx[d] * masses[p]
+                        momentum[d] += velocities[p, d] * masses[p]
+
+            if n_inside < n_stop or mass_inside <= 0.0:
+                break
+
+            for d in range(3):
+                centre[d] = (centre[d] + shift[d] / mass_inside) % boxsize
+                centre_vel[g, d] = momentum[d] / mass_inside
+            radius2 *= shrink_factor * shrink_factor
+
+        centre_pos[g] = centre
+
+    return centre_pos, centre_vel
+
+
+@njit(cache=True, parallel=True)
 def compute_radii(
     positions: np.ndarray,
     ref_pos: np.ndarray,

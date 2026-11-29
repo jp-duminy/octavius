@@ -64,7 +64,7 @@ properties:
   # NOTE: please pass these as lists, even if single-valued
   aperture_size:    [30]                # kpc
   virial_factors:   [200, 500, 2500]    # factor * critical density
-  halo_centre:      MIN_POT
+  halo_centre:      MIN_POT               # MIN_POT, COM or SHRINKING_SPHERE (densest clump; robust near massive neighbours)
   distribute_halo_hydrogen: false       # calculates diffuse HI and H2 galaxy gas components
 
 

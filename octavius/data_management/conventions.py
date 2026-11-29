@@ -43,7 +43,7 @@ FILEPATHS = frozenset({"snapshot_path", "output_dir", "halo_catalogue_path", "ph
 VALID_SIM_TYPES = frozenset({"SIMBA", "SIMBA-C", "SWIFT-KIARA", "SWIFT-EAGLE", "SWIFT-COLIBRE", "TNG"})
 VALID_HALO_CATS = frozenset({"SNAPSHOT", "AHF", "HBT-HERONS", "SUBFIND", "FOF", "SNAP_OR_FOF"})
 FOF_HALO_SOURCES = frozenset({"FOF", "SNAP_OR_FOF"})  # sources which may run the built-in FOF halo finder
-VALID_HALO_CENTRES = frozenset({"MIN_POT", "COM"})
+VALID_HALO_CENTRES = frozenset({"MIN_POT", "COM", "SHRINKING_SPHERE"})
 VALID_EXT_LAWS = frozenset(
     {"COMPOSITE", "POWER_LAW", "CARDELLI", "CONROY", "CALZETTI", "MIX_CALZ_MW", "SMC", "LMC", "GRAIN_BINS"}
 )

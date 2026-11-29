@@ -1,4 +1,4 @@
-# Example Scripts
+# Examples
 
 This section contains example scripts of running Octavius and working with its catalogues. Please see the [examples folder] in the source repository for the scripts.
 

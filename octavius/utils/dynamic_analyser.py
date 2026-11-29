@@ -38,7 +38,7 @@ from ..data_management import (
     build_reader,
     CODE_UNITS,
 )
-from ..data_management.pipeline_management import load_internals, Internals, PipelineStage
+from ..data_management.pipeline_management import load_internals, Internals, PipelineStage, stage_optional_columns
 
 from .helpers import guarded_divide
 from ..log import get_logger, configure_logger
@@ -570,7 +570,7 @@ class OctaviusAnalyser:
         self,
         name: str,
         ptype: str,
-        group_indices: int | list[int] | np.ndarray,
+        group_index: int | list[int] | np.ndarray,
         group_type: str = "galaxies",
         to_units: str | None = None,
         to_physical: bool = False,
@@ -585,7 +585,7 @@ class OctaviusAnalyser:
             The Octavius name of the particle quantity (e.g. ``mass``, ``sfr``, ``metallicity``, ``temperature``).
         ptype: str
             The particle type to read: ``star``, ``gas``, ``dm`` or ``bh``.
-        group_indices: int or list[int] or np.ndarray
+        group_index: int or list[int] or np.ndarray
             The index (or indices) into the Octavius catalogue of the group(s) to read particles for.
         group_type: str, optional
             The type of group the indices are specified for: ``galaxies`` (default) or ``haloes``.
@@ -597,10 +597,10 @@ class OctaviusAnalyser:
         Returns
         -------
         values: np.ndarray
-            If group_indices is a single integer, the particle values of that group.
+            If group_index is a single integer, the particle values of that group.
         values, offsets: tuple[np.ndarray, np.ndarray]
-            If group_indices is a list or array, the particle values of all the groups concatenated in the order given,
-            and the offsets such that ``values[offsets[i] : offsets[i + 1]]`` belongs to ``group_indices[i]``.
+            If group_index is a list or array, the particle values of all the groups concatenated in the order given,
+            and the offsets such that ``values[offsets[i] : offsets[i + 1]]`` belongs to ``group_index[i]``.
 
         AI-generated: claude-opus-5-5
         """
@@ -614,8 +614,8 @@ class OctaviusAnalyser:
         if not self._reader.has_dataset(ptype=ptype, dataset=name):
             raise KeyError(self._reader.missing_dataset_message(ptype=ptype, dataset=name))
 
-        single_group = np.ndim(group_indices) == 0
-        indices = np.atleast_1d(np.asarray(group_indices, dtype=np.int64))
+        single_group = np.ndim(group_index) == 0
+        indices = np.atleast_1d(np.asarray(group_index, dtype=np.int64))
 
         n_groups = len(self._collections[group_type])
         if np.any(indices < 0) or np.any(indices >= n_groups):
@@ -883,14 +883,15 @@ class OctaviusAnalyser:
         result: dict[str, list[str]] = {}
         # columns required by all ptypes (e.g. mass)
         shared_required = stage.needs_particle_columns.get("all", frozenset())
-        shared_optional = stage.optional_particle_columns.get("all", frozenset())
+        stage_optional = stage_optional_columns(stage, self._config)  # with any columns the config asks for
+        shared_optional = stage_optional.get("all", frozenset())
 
         for ptype in valid_ptypes:
             # union the shared reqs with the ptype-specific needs
             columns = shared_required | stage.needs_particle_columns.get(ptype, frozenset())
 
             # union optional columns
-            optional = shared_optional | stage.optional_particle_columns.get(ptype, frozenset())
+            optional = shared_optional | stage_optional.get(ptype, frozenset())
             columns |= {col for col in optional if self._reader.has_dataset(ptype, col)}
 
             # ensure columns are loaded in the same order

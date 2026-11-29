@@ -37,24 +37,24 @@ hide-toc: true  # remove RHS sidebar
 
 <div class="landing-body" markdown="1">
 
-`octavius` is a high-performance, fully-parallelised galaxy simulation analysis toolkit written entirely in Python. When run on a simulation snapshot, `octavius` produces HDF5 analysis catalogues containing properties and membership information for haloes and galaxies. 
+`octavius` is a high-performance, fully-parallelised galaxy simulation analysis toolkit written entirely in Python. When run on a simulation snapshot, `octavius` produces HDF5 analysis cross-matched galaxy/halo catalogues containing a wide range of pre-computed properties along with particle membership information.  It further provides a platform for numerous follow-on science analyses.
 
 Features include:
 
 - Support for [SWIFT](https://swift.strw.leidenuniv.nl/) (EAGLE, KIARA, COLIBRE), [SIMBA](https://ui.adsabs.harvard.edu/abs/2019MNRAS.486.2827D/abstract) and [SIMBA-C](https://academic.oup.com/mnras/article/525/1/1061/7239294), and [TNG](https://www.tng-project.org/) snapshots
-- Support for [AHF](https://iopscience.iop.org/article/10.1088/0067-0049/182/2/608), [HBT-HERONS](https://hbt-herons.strw.leidenuniv.nl/) and [SUBFIND](https://www.tng-project.org/data/docs/specifications/#sec2b) halo catalogues, or built-in friends-of-friends halo finding for snapshots without them
-- Snapshot-agnostic catalogues
-- Built-in galaxy finding with a 6D friends-of-friends algorithm
-- Computes over fifty properties for haloes and galaxies (including subhaloes)
-- Photometry in all [FSPS](https://dfm.io/python-fsps/current/)-compatible bands with dust attenuation (no radiative transfer)
-- User-friendly API for working with output catalogues
-- Comprehensive membership mapping, including hierarchies
-- Standalone analysis tools (on-the-fly pipeline stages)
-- Galaxy and halo lightcones built from catalogues, with optional redshift-space distortions
-- Mock X-ray observations of haloes with moxha (pyXSIM and SOXS), including spectral fitting
-- Comprehensive unit and regression tests
+- Support for [AHF](https://iopscience.iop.org/article/10.1088/0067-0049/182/2/608), [HBT-HERONS](https://hbt-herons.strw.leidenuniv.nl/) and [SUBFIND](https://www.tng-project.org/data/docs/specifications/#sec2b) halo catalogues, or use the built-in 3DFoF halo finder
+- Snapshot-agnostic catalogues with hundreds of homogeneously-calculated properties for (sub)haloes and galaxies
+- Built-in galaxy finding with a 6DFoF applied to dense gas and stars, cross-matched (but not equivalent) to subhaloes
+- User-friendly units-enabled API for working with output catalogues to access computed properties and halo hierarchies.
+- Access to particle membership for each galaxy or (sub)halo, allowing user-defined property calculations
+- Photometry computed in all [FSPS](https://dfm.io/python-fsps/current/)-compatible bands with and without line-of-sight dust attenuation
+- Ability to output individual galaxy spectra and re-configure FSPS and attenuation options on-the-fly
+- Ability to build lightcones from galaxy or halo catalogues, optionally including redshift-space distortions
+- Mock X-ray observations of haloes using pyXSIM and SOXS, plus fitting of resulting spectra to extract X-ray properties in annuli
+- Highly optimised for speed, memory, and scalability
+- Comprehensive unit and regression tests for stability
 
-To get started, please refer to the [installation](getting_started/installation.md) guide; for a brief overview of the package, please see the [five-minute guide](getting_started/five_minute_guide.md).
+To get started, begin with the [installation](getting_started/installation.md) guide, and then to run it see the [five-minute guide](getting_started/five_minute_guide.md).
 
 Octavius is the spiritual successor to [caesar](https://caesar.readthedocs.io/). `caesar` users should please refer to the [Caesar users guide](guide/caesar_users_guide.md).
 
@@ -78,40 +78,27 @@ Octavius is the spiritual successor to [caesar](https://caesar.readthedocs.io/).
 :hidden:
 :caption: Getting Started
 
-getting_started/index
+getting_started/five_minute_guide
+getting_started/installation
+getting_started/quickstart
+features/index
 ```
 
 ```{toctree}
 :hidden:
 :caption: User Manual
 
-guide/index
-```
-
-```{toctree}
-:hidden:
-:caption: Features
-
-features/index
-```
-
-```{toctree}
-:hidden:
-:caption: Examples
-
+guide/catalogue_section
+guide/analyser
 examples/index
-```
-
-```{toctree}
-:hidden:
-:caption: API Reference
-
-api/index
 ```
 
 ```{toctree}
 :hidden:
 :caption: Developer Manual
 
-developers/index
+developers/contributions
+api/index
+guide/caesar_users_guide
+developers/glossary
 ```

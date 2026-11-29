@@ -8,7 +8,7 @@ and tessellated maps (emcee and vorbin).
 
 from importlib.util import find_spec
 
-XRAY_PACKAGES = ["yt", "pyxsim", "soxs", "unyt", "pooch", "regions", "tqdm"]
+XRAY_PACKAGES = ["yt", "pyxsim", "soxs", "unyt", "regions", "tqdm"]
 # what each of moxha's fitting modules needs beyond octavius[xray]
 SPECTRAL_FITTING_PACKAGES = ["emcee"]
 TESSELLATION_PACKAGES = ["emcee", "vorbin"]

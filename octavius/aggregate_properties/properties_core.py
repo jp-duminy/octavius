@@ -180,6 +180,7 @@ def run_core_ptype_pass(
                     particles=particles, store=store, start_pos=ref_pos, start_vel=ref_vel, boxsize=sim.boxsize
                 )
         store.write_batch(results={"_centre_pos": ref_pos, "_centre_vel": ref_vel})
+        store.write_batch(results={"centre_pos": ref_pos, "centre_vel": ref_vel})
 
     else:
         available_baryonic = [pt for pt in particles if particles[pt].is_baryonic]

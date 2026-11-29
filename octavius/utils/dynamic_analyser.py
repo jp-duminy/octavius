@@ -644,8 +644,9 @@ class OctaviusAnalyser:
         hdf5_group: str = "PartType2",
     ) -> int | np.ndarray:
         """
-        Counts the low-resolution background particles of a zoom simulation within a radius of each halo's minimum
-        potential, to find haloes contaminated by them. Octavius does not otherwise read these particles.
+        Counts the low-resolution background particles of a zoom simulation within a radius of each halo's centre (the
+        one its radii were measured from, set by halo_centre), to find haloes contaminated by them. Octavius does not
+        otherwise read these particles.
 
         Parameters
         ----------
@@ -668,7 +669,9 @@ class OctaviusAnalyser:
         if haloes is None:
             raise KeyError("'haloes' are not present in the catalogue.")
 
-        missing = [name for name in ("minpot_pos", radius) if name not in haloes.keys()]
+        # catalogues made before centre_pos was stored used the minimum potential as the centre
+        centre_name = "centre_pos" if "centre_pos" in haloes.keys() else "minpot_pos"
+        missing = [name for name in (centre_name, radius) if name not in haloes.keys()]
         if missing:
             raise KeyError(f"The catalogue is missing {missing}.")
 
@@ -681,7 +684,7 @@ class OctaviusAnalyser:
             raise IndexError(f"Halo indices must lie in [0, {len(haloes)}).")
 
         # catalogue values in code units (comoving kpc), as are the positions read below
-        centres = haloes.get_dataset("minpot_pos")[indices].astype(np.float64)
+        centres = haloes.get_dataset(centre_name)[indices].astype(np.float64)
         radii = haloes.get_dataset(radius)[indices].astype(np.float64)
         has_radius = np.isfinite(radii) & (radii > 0)
 

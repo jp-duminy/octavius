@@ -58,7 +58,7 @@ def test_count_background_particles(tmp_path: Path) -> None:
     catalogue = load_catalogue(catalogue_path=catalogue_path)
     analyser = build_analyser(catalogue=catalogue)
 
-    centres = catalogue.haloes.get_dataset("minpot_pos")
+    centres = catalogue.haloes.get_dataset("centre_pos")
     radius = catalogue.haloes.get_dataset("r200m")  # finite in the mock snapshot, unlike r200c
     r200c = catalogue.haloes.get_dataset("r200c")
 

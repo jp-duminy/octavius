@@ -53,6 +53,8 @@ stages:
         applies_to: [galaxies]
       - columns: ["minpot_pos", "minpot_vel"]
         applies_to: [haloes]
+      - columns: ["centre_pos", "centre_vel"]
+        applies_to: [haloes]
       - columns: ["radius_{quantile}_{ptype}"]
         over:
           ptype: [gas, star, dm, bh, total, baryon]
@@ -165,6 +167,18 @@ output_columns:
     unit:        "Msun"
     a_exp:       0
     description: "Diffuse molecular hydrogen mass, which is the component of the field halo's H2 which was not assigned to any galaxy but is closest to this galaxy by mass-weighted distance."
+
+  centre_pos:
+    dtype:       float64
+    unit:        "kpc"
+    a_exp:       1
+    description: "Position vector of the halo centre used for its radii and virial quantities (set by halo_centre)."
+
+  centre_vel:
+    dtype:       float64
+    unit:        "km/s"
+    a_exp:       0
+    description: "Velocity vector of the halo centre used for its kinematics (set by halo_centre)."
 
   minpot_pos:
     dtype:       float64

@@ -2,7 +2,7 @@
 
 All notable changes to Octavius are recorded here, starting from v0.9.3.1. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Entries give the pull request (#) that brought each change in, with the date it was merged.
 
-## [Unreleased]
+## [v0.9.4]
 
 ### Changes to existing results and interfaces
 

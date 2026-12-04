@@ -33,9 +33,10 @@ Please refer to the [documentation](https://octavius.readthedocs.io/) for more i
 
 ## Install
 
-Octavius is packaged on pip, with a planned conda-forge deployment in the near-future. It can be quickly installed from the terminal by running:
+Octavius is packaged on both PyPI and conda-forge. It can be quickly installed from the terminal by running either:
 
 ```terminal
+    conda install -c conda-forge octavius
     pip install octavius
 ```
 
@@ -140,11 +141,11 @@ Optional:
 
 ## Citing
 
-Octavius can be cited with [Zenodo](https://doi.org/10.5281/zenodo.22166418) `doi: 10.5281/zenodo.22166634`.
+If citing `octavius`, please cite the [ArXiV](https://arxiv.org/abs/2611.08115) paper.
 
 ## Beta
 
-The package is currently in beta pre-release; please keep this in mind if using it for analysis. You are encouraged to please play around with the code and [report any bugs or inaccuracies](https://github.com/jp-duminy/octavius/issues) which may arise.
+The package is currently in beta pre-release; please keep this in mind if using it for analysis. You are encouraged to please play around with the code and [report any bugs or inaccuracies](https://github.com/jp-duminy/octavius/issues) which may arise. As of v0.9.4 there are still experimental features in the package. 
 
 ## Caesar
 
@@ -162,5 +163,6 @@ Contributions and bug reports are warmly encouraged. The package is currently pi
 
 - JP Duminy, University of Edinburgh
 - Jakub Szpila, Nicolaus Copernicus Astronomical Center
+- Prof. Romeel Davé, University of Edinburgh
 
-<small>Last updated by JP Duminy, 10/09/2026.</small>
+<small>Last updated by JP Duminy, 04/12/2026.</small>

@@ -6,5 +6,5 @@ versions.
 
 """
 
-__version__ = "0.9.3.1"
+__version__ = "0.9.4"
 CATALOGUE_VERSION = 1

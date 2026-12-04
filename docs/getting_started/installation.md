@@ -1,8 +1,9 @@
 # Installation
 
-Octavius is available on [pip](https://pypi.org/project/octavius/). 
+Octavius is available on [PyPI](https://pypi.org/project/octavius/) and [conda-forge](https://anaconda.org/channels/conda-forge/packages/octavius/overview). 
 
 ```bash
+conda install -c conda-forge octavius
 pip install octavius
 ```
 
@@ -31,5 +32,3 @@ The package is currently pinned to relatively recent versions of its dependencie
 uv pip install octavius
 uv add octavius
 ```
-
-Packaging on `conda-forge` is planned in the near future.

@@ -6,11 +6,24 @@ authors:
     given-names: Jean-Paul
     orcid: https://orcid.org/0009-0009-8528-6784
 type: software
-version: 0.9.1.1
+version: 0.9.4
 license: BSD-3-Clause
 repository-code: "https://github.com/jp-duminy/octavius"
 url: "https://octavius.readthedocs.io/"
 identifiers:
   - type: doi
     value: 10.5281/zenodo.22166419
-date-released: 2026-08-25
+preferred-citation:
+  type: article
+  title: "Octavius: A High-Performance Analysis Toolkit for Galaxy Simulations"
+  doi: "10.48550/arXiv.2611.08115"
+  year: 2026
+  authors:
+    - family-names: "Duminy"
+      given-names: "Jean-Paul"
+      orcid: "https://orcid.org/0009-0009-8528-6784"
+    - family-names: "Szpila"
+      given-names: "Jakub"
+    - family-names: "Davé"
+      given-names: Romeel
+date-released: 2026-12-04

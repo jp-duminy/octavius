@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.abspath(".."))  # can't do this one with pathlib
 project = "octavius"
 copyright = "2026, JP Duminy"
 author = "JP Duminy"
-release = "0.9.0"
+release = "0.9.4"
 
 # -- General configuration ---------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration

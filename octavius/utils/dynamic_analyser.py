@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from ..data_management import SnapshotReader
     from ..xray import XrayGas
     from ..xray.moxha.observations import Observation
+    from ..sz import SZMaps
     import h5py
 
 # default libraries
@@ -752,12 +753,33 @@ class OctaviusAnalyser:
 
         AI-generated: claude-opus-5-5
         """
-        from ..xray import (  # avoid circular import
-            XrayGas,
-            find_particles_within_radius,
-            read_physical_columns,
-            readable_xray_columns,
+        from ..xray import readable_xray_columns  # avoid circular import
+
+        return self._read_halo_gas(
+            halo_index=halo_index,
+            radius_factor=radius_factor,
+            region=region,
+            gas_columns=readable_xray_columns(reader=self._reader),
+            read_other_matter=True,
+            purpose="X-ray observations",
         )
+
+    def _read_halo_gas(
+        self,
+        halo_index: int,
+        radius_factor: float,
+        region: str,
+        gas_columns: list[str],
+        read_other_matter: bool,
+        purpose: str,
+    ) -> XrayGas:
+        """
+        Reads gas_columns of the gas around a halo in physical units (see get_xray_gas() for radius_factor and region),
+        and the positions and masses of the other particle types in the same region if read_other_matter.
+
+        AI-generated: claude-opus-5-5
+        """
+        from ..xray import XrayGas, find_particles_within_radius, read_physical_columns  # avoid circular import
 
         haloes = self._collections.get("haloes")
         if haloes is None:
@@ -790,11 +812,11 @@ class OctaviusAnalyser:
             return np.unique(haloes.get_particle_indices(ptype=ptype, group_index=halo_index))
 
         gas_indices = _region_indices(ptype="gas")
-        logger.info(f"Reading {len(gas_indices):,} gas particles for X-ray observations of halo {halo_index}.")
+        logger.info(f"Reading {len(gas_indices):,} gas particles for {purpose} of halo {halo_index}.")
         columns = read_physical_columns(
             reader=self._reader,
             ptype="gas",
-            columns=readable_xray_columns(reader=self._reader),
+            columns=gas_columns,
             snapshot_indices=gas_indices,
             centre=centre,
         )
@@ -802,7 +824,7 @@ class OctaviusAnalyser:
         # the other matter is only needed for total mass profiles, so positions and masses suffice
         other_matter = {}
         processed = [ptype for ptype, wanted in self._config.process_ptypes.items() if wanted]
-        for ptype in self._reader.available_ptypes:
+        for ptype in self._reader.available_ptypes if read_other_matter else []:
             if ptype == "gas" or ptype not in processed:
                 continue
             other_matter[ptype] = read_physical_columns(
@@ -825,6 +847,104 @@ class OctaviusAnalyser:
             h=simulation.h,
             omega_matter=simulation.omega_matter,
             omega_lambda=simulation.omega_lambda,
+        )
+
+    def sz_maps(
+        self,
+        halo_index: int,
+        n_pixels: int = 500,
+        radius_factor: float = 5.0,
+        pixel_arcsec: float | None = None,
+        redshift: float | None = None,
+        axis: str | np.ndarray | list[float] = "z",
+        depth_factor: float | None = None,
+        region: str = "sphere",
+        subtract_bulk_velocity: bool = True,
+        exclude_star_forming: bool = False,
+        exclude_winds: bool = False,
+        sky_position: tuple[float, float] = (194.95, 27.98),
+    ) -> SZMaps:
+        """
+        Makes the thermal and kinetic SZ maps of a halo (Compton y, its y-weighted temperature, tau v_los / c and the
+        optical depth), after pymsz's TT_model and TK_model. The maps can be turned into SZ images at any frequency
+        (SZMaps.sz_maps), written to FITS (SZMaps.write_fits), or observed with a mock telescope
+        (octavius.sz.Telescope.preset(...).observe(maps)).
+
+        Parameters
+        ----------
+        halo_index: int
+            The index into the Octavius catalogue of the halo.
+        n_pixels: int, optional
+            Pixels per side of the square image (default: 500).
+        radius_factor: float, optional
+            Radius of the gas sphere read, in units of r500c (default: 5). Without pixel_arcsec, the image spans this
+            radius on either side of the centre.
+        pixel_arcsec: float, optional
+            Pixel size in arcsec at the observed redshift; the image then spans n_pixels of them.
+        redshift: float, optional
+            Redshift at which the halo is observed, for the angular sizes (default: the snapshot's). The physical
+            sizes are those of the snapshot.
+        axis: str, array or list, optional
+            Line of sight: 'x', 'y', 'z' (default), the rotation angles [alpha, beta, gamma] in degrees, or a 3x3
+            rotation matrix (as in pymsz).
+        depth_factor: float, optional
+            Keep only the gas within depth_factor * r500c of the centre along the line of sight (default: all).
+        region: str, optional
+            ``sphere`` (default) or ``halo``; see get_xray_gas().
+        subtract_bulk_velocity: bool, optional
+            Subtract the mass-weighted velocity of the gas within r500c before the kinetic map (default: ``True``).
+        exclude_star_forming: bool, optional
+            Leave out star-forming gas (default: ``False``).
+        exclude_winds: bool, optional
+            Leave out decoupled wind particles, where the snapshot records them (default: ``False``).
+        sky_position: tuple, optional
+            (RA, Dec) of the image centre in degrees, for the FITS WCS (default: (194.95, 27.98), Coma, as pymsz).
+
+        Returns
+        -------
+        maps: octavius.sz.SZMaps
+            The maps, indexed [y, x] in the image plane, with their pixel sizes in kpc and arcsec.
+
+        AI-generated: claude-opus-5-5
+        """
+        from ..sz import OPTIONAL_SZ_GAS_COLUMNS, SZ_GAS_COLUMNS, make_sz_maps  # avoid circular import
+
+        optional = [
+            name
+            for name in OPTIONAL_SZ_GAS_COLUMNS
+            if name in self._reader.dataset_map or name in self._reader.derived_columns
+        ]
+        gas_columns = SZ_GAS_COLUMNS + [
+            name for name in optional if self._reader.has_dataset(ptype="gas", dataset=name)
+        ]
+
+        gas = self._read_halo_gas(
+            halo_index=halo_index,
+            radius_factor=radius_factor,
+            region=region,
+            gas_columns=gas_columns,
+            read_other_matter=False,
+            purpose="SZ maps",
+        )
+        if not np.isfinite(gas.r500) or gas.r500 <= 0:
+            raise ValueError(f"Halo {halo_index} has no r500c, which sets the size of its SZ maps.")
+
+        return make_sz_maps(
+            gas=gas,
+            cosmology=self._reader.simulation_attributes.cosmology,
+            solar_mass_g=self._constants.M_SUN_G,
+            n_pixels=n_pixels,
+            half_width_kpc=gas.region_radius if gas.region_radius > 0 else radius_factor * gas.r500,
+            pixel_arcsec=pixel_arcsec,
+            redshift=redshift,
+            axis=axis,
+            depth_kpc=None if depth_factor is None else depth_factor * gas.r500,
+            subtract_bulk_velocity=subtract_bulk_velocity,
+            exclude_star_forming=exclude_star_forming,
+            exclude_winds=exclude_winds,
+            kernel_type=self._config.kernel_type,
+            interpolation_bins=self._config.interpolation_bins,
+            sky_position=sky_position,
         )
 
     def xray_observation(

@@ -30,6 +30,7 @@ SWIFT_DATASET_ATTRS: dict[str, dict[str, float]] = {
     "Velocities": {"a-scale exponent": 0, "h-scale exponent": 0, "cgs_factor": 100000},
     "Masses": {"a-scale exponent": 0, "h-scale exponent": 0, "cgs_factor": 1.98841e43},
     "DustMasses": {"a-scale exponent": 0, "h-scale exponent": 0, "cgs_factor": 1.98841e43},
+    "ElectronAbundance": {"a-scale exponent": 0, "h-scale exponent": 0, "cgs_factor": 1},
     "Potentials": {"a-scale exponent": -1, "h-scale exponent": 0, "cgs_factor": 9999999999.999998},
     "InternalEnergies": {"a-scale exponent": -2, "h-scale exponent": 0, "cgs_factor": 9999999999.999998},
     "Densities": {"a-scale exponent": -3, "h-scale exponent": 0, "cgs_factor": 6.767905773162602e-31},
@@ -45,7 +46,17 @@ SWIFT_DATASET_ATTRS: dict[str, dict[str, float]] = {
     "MolecularHydrogenMasses": {"a-scale exponent": 0, "h-scale exponent": 0, "cgs_factor": 1.98841e43},
     "SpeciesFractions": {"a-scale exponent": 0, "h-scale exponent": 0, "cgs_factor": 1},
     "TotalDustMassFractions": {"a-scale exponent": 0, "h-scale exponent": 0, "cgs_factor": 1},
+    "DustCarbonaceousBinMasses": {"a-scale exponent": 0, "h-scale exponent": 0, "cgs_factor": 1.98841e43},
+    "DustSilicateBinMasses": {"a-scale exponent": 0, "h-scale exponent": 0, "cgs_factor": 1.98841e43},
+    "DustAromaticFractions": {"a-scale exponent": 0, "h-scale exponent": 0, "cgs_factor": 1},
+    "SubgridColdFraction": {"a-scale exponent": 0, "h-scale exponent": 0, "cgs_factor": 1},
+    "SubgridDensities": {"a-scale exponent": -3, "h-scale exponent": 0, "cgs_factor": 6.767905773162602e-31},
+    "DecouplingDelayTimes": {"a-scale exponent": 0, "h-scale exponent": 0, "cgs_factor": 3.08567758e19},
 }
+
+# KIARA's dust grain-size bins (as in the SWIMBA snapshots) and its grain material density
+KIARA_GRAIN_RADII_MICRON = np.geomspace(0.001, 1.0, 10)
+KIARA_GRAIN_DENSITY = 2.4  # g/cm^3
 
 # element columns of ElementMassFractions (as in the SWIMBA snapshots)
 SWIFT_ELEMENT_NAMES = [
@@ -454,6 +465,8 @@ def _generate_swift_gas_datasets(
         _create_swift_dataset(gas_group, "AtomicHydrogenMasses", gas_specific["mass_HI"])
         _create_swift_dataset(gas_group, "MolecularHydrogenMasses", gas_specific["mass_H2"])
         _create_swift_dataset(gas_group, "DustMasses", gas_specific["dust_mass"])
+        _create_swift_dataset(gas_group, "ElectronAbundance", gas_specific["electron_abundance"])
+        _generate_kiara_dust_datasets(gas_group=gas_group, dust_mass=gas_specific["dust_mass"])
 
     elif model == "EAGLE":
         _create_swift_dataset(gas_group, "AtomicHydrogenMasses", gas_specific["mass_HI"])
@@ -477,15 +490,17 @@ def _generate_bh_datasets(n_bh: int) -> dict[str, np.ndarray]:
     }
 
 
-def _create_swift_dataset(group: h5py.Group, name: str, data: np.ndarray) -> None:
+def _create_swift_dataset(group: h5py.Group, name: str, data: np.ndarray, stored_physical: bool = False) -> None:
     """
-    Creates a dataset and stamps the predefined SWIFT unit attributes.
+    Creates a dataset and stamps the predefined SWIFT unit attributes (with stored_physical, SWIFT's flag for a field
+    written in physical units, which keeps the a-scale exponent of its comoving form).
     """
     dataset = group.create_dataset(name, data=data)
     attrs = SWIFT_DATASET_ATTRS[name]
     dataset.attrs["a-scale exponent"] = attrs["a-scale exponent"]
     dataset.attrs["h-scale exponent"] = attrs["h-scale exponent"]
     dataset.attrs["Conversion factor to CGS (not including cosmological corrections)"] = attrs["cgs_factor"]
+    dataset.attrs["Value stored as physical"] = np.array([1 if stored_physical else 0], dtype=np.uint8)
 
 
 def _create_swift_halo_ids(group: h5py.Group, halo_ids: np.ndarray) -> None:
@@ -544,3 +559,39 @@ def _tng_sort_particles(base: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     halo_ids[halo_ids == -1] = N_HALOES  # move unassigned to the end
     order = np.argsort(halo_ids, kind="stable")
     return {key: arr[order] for key, arr in base.items()}
+
+
+def _generate_kiara_dust_datasets(gas_group: h5py.Group, dust_mass: np.ndarray) -> None:
+    """
+    Fills in KIARA's dust grain-size bins (the carbonaceous and silicate dust mass per bin, the aromatic share of the
+    carbon dust), its subgrid ISM (cold-phase mass fraction and density, the latter stored physical) and the wind
+    decoupling delay times, with the bin radii and grain density in the SubgridScheme attributes. These use their own
+    random numbers, so the other datasets are unchanged.
+
+    AI-generated: claude-opus-5-5
+    """
+    dust_rng = np.random.default_rng(seed=SEED + 1)
+    n_gas, n_bins = len(dust_mass), len(KIARA_GRAIN_RADII_MICRON)
+
+    bin_shares = dust_rng.uniform(0.0, 1.0, size=(2, n_gas, n_bins))
+    bin_shares /= bin_shares.sum(axis=2, keepdims=True)
+    carbon_share = dust_rng.uniform(0.1, 0.5, size=n_gas)
+    carbon = (bin_shares[0] * (carbon_share * dust_mass)[:, None]).astype(np.float32)
+    silicate = (bin_shares[1] * ((1.0 - carbon_share) * dust_mass)[:, None]).astype(np.float32)
+    _create_swift_dataset(gas_group, "DustCarbonaceousBinMasses", carbon)
+    _create_swift_dataset(gas_group, "DustSilicateBinMasses", silicate)
+    _create_swift_dataset(gas_group, "DustAromaticFractions", dust_rng.uniform(0.0, 1.0, size=n_gas).astype(np.float32))
+
+    in_subgrid_ism = dust_rng.uniform(size=n_gas) < 0.5
+    cold_fraction = np.where(in_subgrid_ism, dust_rng.uniform(0.1, 0.9, size=n_gas), 0.0).astype(np.float32)
+    cold_density = np.where(in_subgrid_ism, dust_rng.uniform(10.0, 1000.0, size=n_gas), 0.0).astype(np.float32)
+    _create_swift_dataset(gas_group, "SubgridColdFraction", cold_fraction)
+    _create_swift_dataset(gas_group, "SubgridDensities", cold_density, stored_physical=True)
+
+    is_wind = dust_rng.uniform(size=n_gas) < 0.2
+    delay_times = np.where(is_wind, dust_rng.uniform(1e-5, 1e-3, size=n_gas), 0.0).astype(np.float32)
+    _create_swift_dataset(gas_group, "DecouplingDelayTimes", delay_times)
+
+    subgrid = gas_group.file.require_group("SubgridScheme")
+    subgrid.attrs["KIARA dust grain-size bin radii [micron]"] = KIARA_GRAIN_RADII_MICRON
+    subgrid.attrs["KIARA dust grain density [g/cm^3]"] = np.array([KIARA_GRAIN_DENSITY])

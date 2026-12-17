@@ -57,6 +57,9 @@ xray-fitting = [  # moxha's spectral fits and tessellated maps, on top of the xr
     "emcee",
     "vorbin",
 ]
+sz = [  # primary CMB realisations for the mock SZ telescope (cmb="camb"); the SZ maps need nothing extra
+    "camb>=1.5",
+]
 test = [
     "pytest>=8.0", 
     "pytest-cov>=5.0",
@@ -84,7 +87,7 @@ Documentation = "https://octavius.readthedocs.io/"
 [tool.setuptools.packages.find]
 include = ["octavius*"]
 [tool.setuptools.package-data]
-octavius = ["*.yaml", "data/*.h5", "data/*.hdf5"]
+octavius = ["*.yaml", "data/*.h5", "data/*.hdf5", "sz/pymsz/data/bandpasses/*.md", "sz/pymsz/data/bandpasses/*/*"]
 [tool.setuptools.dynamic]
 version = {attr = "octavius.version.__version__"}
 

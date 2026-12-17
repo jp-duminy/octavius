@@ -12,6 +12,7 @@ stages:
   properties_ptype_specific:      true
   properties_local_environment:   true
   photometry:                     true
+  properties_sz:                  true    # integrated Compton Y within r{factor}c (haloes)
 
 
 process_ptypes:  # WARNING: removes ptype entirely, e.g. star: false prevents galaxy finding

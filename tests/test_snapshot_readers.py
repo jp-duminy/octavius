@@ -131,3 +131,26 @@ def test_missing_elements(tmp_path: Path) -> None:
     assert simba_c.available_elements[-1] == "Ne"
     with pytest.raises(KeyError, match="Fe is not among the elements"):
         read_all(simba_c, "gas", "fraction_Fe")
+
+
+def test_swift_values_stored_as_physical(tmp_path: Path) -> None:
+    """
+    A SWIFT field written in physical units (flagged "Value stored as physical", e.g. KIARA's SubgridDensities) keeps
+    the a-scale exponent of its comoving form in its attributes, but must not be converted with it; comoving fields
+    (Densities) still are.
+
+    AI-generated: claude-opus-5-5
+    """
+    snapshot_path = tmp_path / "snapshot.hdf5"
+    generate_swift_snapshot(path=snapshot_path, model="KIARA")
+    reader = make_reader(snapshot_path=snapshot_path, sim_type="SWIFT-KIARA")
+    scale_factor = reader.simulation_attributes.scale_factor
+
+    with h5py.File(snapshot_path, "r") as f:
+        cgs_factor = f["PartType0/Densities"].attrs["Conversion factor to CGS (not including cosmological corrections)"]
+        raw_density = f["PartType0/Densities"][:]
+        raw_cold_density = f["PartType0/SubgridDensities"][:]
+        assert f["PartType0/SubgridDensities"].attrs["a-scale exponent"] == -3
+
+    np.testing.assert_allclose(read_all(reader, "gas", "subgrid_density"), raw_cold_density * cgs_factor, rtol=1e-6)
+    np.testing.assert_allclose(read_all(reader, "gas", "rho"), raw_density * cgs_factor / scale_factor**3, rtol=1e-6)

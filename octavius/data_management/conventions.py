@@ -133,6 +133,7 @@ class OctaviusConfig:
             "properties_ptype_specific": True,
             "properties_local_environment": True,
             "photometry": True,
+            "properties_sz": True,
         }
     )
 

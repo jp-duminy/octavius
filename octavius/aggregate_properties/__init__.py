@@ -7,6 +7,9 @@ from .properties_local_environment import (
 from .properties_ptype_specific import (
     run_ptype_specific_properties as run_ptype_specific_properties,
 )
+from .properties_sz import (
+    run_sz_properties as run_sz_properties,
+)
 from .group_linking import (
     assign_membership as assign_membership,
 )

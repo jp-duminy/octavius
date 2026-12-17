@@ -645,6 +645,11 @@ class SwiftReader(SnapshotReader):
         h_exp = hdf5_dataset.attrs["h-scale exponent"]
         cgs_factor = hdf5_dataset.attrs["Conversion factor to CGS (not including cosmological corrections)"]
 
+        # a field SWIFT writes in physical units (e.g. KIARA's SubgridDensities) keeps the a-scale exponent of its
+        # comoving form in the attributes, but its values carry no factor of a
+        if int(np.asarray(hdf5_dataset.attrs.get("Value stored as physical", 0)).ravel()[0]) == 1:
+            a_exp = 0.0
+
         target_units = CODE_UNITS[dataset]
         target_cgs_units = (1.0 * target_units.unit).cgs.value
         a_correction = self.simulation_attributes.scale_factor ** (a_exp - target_units.a_exponent)

@@ -138,18 +138,35 @@ def compute_photometric_properties(
         # each star's optical depth is tau(lambda) = sum_k star_columns[k] * opacities[k, lambda]
         if phot_constants.use_grain_bins:
             # dust mass columns of each grain-size bin; the grain opacities convert them to optical depths directly
+            # with two-phase dust, grain_masses holds the warm-phase dust and the clouds come as a separate term
             grain_masses = gas_data.grain_masses[gas_slice].astype(np.float64)
-            star_columns = compute_column_densities(
-                star_pos=star_pos,
-                gas_pos=gas_pos,
-                gas_column_masses=grain_masses,
-                smoothing_lengths=gas_data.smoothing_lengths[gas_slice],
-                gal_centre=com_pos,
-                neighbour_offsets=neighbour_offsets,
-                kernel_table=kernel_table,
-                los_axis=phot_constants.los_axis,
-                boxsize=phot_constants.boxsize,
-            )
+            if phot_constants.use_two_phase:
+                star_columns, star_clouds = compute_two_phase_columns(
+                    star_pos=star_pos,
+                    gas_pos=gas_pos,
+                    gas_column_masses=grain_masses,
+                    gas_cloud_index=gas_data.cloud_index[gas_slice],
+                    cloud_columns=gas_data.cloud_columns,
+                    smoothing_lengths=gas_data.smoothing_lengths[gas_slice],
+                    gal_centre=com_pos,
+                    neighbour_offsets=neighbour_offsets,
+                    kernel_table=kernel_table,
+                    los_axis=phot_constants.los_axis,
+                    boxsize=phot_constants.boxsize,
+                )
+            else:
+                star_columns = compute_column_densities(
+                    star_pos=star_pos,
+                    gas_pos=gas_pos,
+                    gas_column_masses=grain_masses,
+                    smoothing_lengths=gas_data.smoothing_lengths[gas_slice],
+                    gal_centre=com_pos,
+                    neighbour_offsets=neighbour_offsets,
+                    kernel_table=kernel_table,
+                    los_axis=phot_constants.los_axis,
+                    boxsize=phot_constants.boxsize,
+                )
+                star_clouds = np.zeros(shape=(len(star_slice), 0), dtype=np.float64)
             opacities_ext = dust_data.grain_opacities_ext
             opacities_abs = dust_data.grain_opacities_abs
 
@@ -189,6 +206,7 @@ def compute_photometric_properties(
             # one column (tau_v) with the extinction curve (A_lambda / A_v = tau_lambda / tau_v) as its opacity; a curve removes light, so it all counts as absorbed
             opacities_ext = extinction_curve.reshape((1, n_lambdas))
             opacities_abs = opacities_ext
+            star_clouds = np.zeros(shape=(len(star_slice), 0), dtype=np.float64)
 
         # the SSP table is spread across ~5.5k wavelengths, but most stars are clustered in a few bins
         # if you therefore sort the stars, you get a performance boost because the spectrum computations
@@ -214,6 +232,9 @@ def compute_photometric_properties(
             star_columns=star_columns[ssp_order],
             opacities_ext=opacities_ext,
             opacities_abs=opacities_abs,
+            star_cloud_log_transmission=star_clouds[ssp_order],
+            cloud_interp_idx=dust_data.cloud_interp_idx,
+            cloud_interp_weight=dust_data.cloud_interp_weight,
             ssp_spectra=ssp_data.spectra,
             ssp_ages=ssp_data.ages,
             ssp_metallicities=ssp_data.metallicities,
@@ -310,6 +331,9 @@ def compute_spectrum(
     star_columns: np.ndarray,
     opacities_ext: np.ndarray,
     opacities_abs: np.ndarray,
+    star_cloud_log_transmission: np.ndarray,
+    cloud_interp_idx: np.ndarray,
+    cloud_interp_weight: np.ndarray,
     ssp_spectra: np.ndarray,
     ssp_ages: np.ndarray,
     ssp_metallicities: np.ndarray,
@@ -324,7 +348,9 @@ def compute_spectrum(
     """
     Computes the spectrum for a galaxy from its individual stars; writes in-place to the three output arrays (with
     dust, without dust, and the starlight absorbed by dust). Each star's optical depth is
-    tau(lambda) = sum_k star_columns[k] * opacities_ext[k, lambda], and likewise for absorption alone.
+    tau(lambda) = sum_k star_columns[k] * opacities_ext[k, lambda], and likewise for absorption alone, plus with
+    two-phase dust the cold-cloud term star_cloud_log_transmission (n_stars, 2 n_cloud_wavelengths; (n_stars, 0)
+    otherwise), see _compute_star_transmission.
     """
     n_wave = len(wavelengths)
     n_stars = len(star_masses)
@@ -343,6 +369,9 @@ def compute_spectrum(
             columns=star_columns[i],
             opacities_ext=opacities_ext,
             opacities_abs=opacities_abs,
+            cloud_log_transmission=star_cloud_log_transmission[i],
+            cloud_interp_idx=cloud_interp_idx,
+            cloud_interp_weight=cloud_interp_weight,
             out_transmission=transmission,
             out_absorbed_fraction=absorbed_fraction,
         )
@@ -519,6 +548,9 @@ def _compute_star_transmission(
     columns: np.ndarray,
     opacities_ext: np.ndarray,
     opacities_abs: np.ndarray,
+    cloud_log_transmission: np.ndarray,
+    cloud_interp_idx: np.ndarray,
+    cloud_interp_weight: np.ndarray,
     out_transmission: np.ndarray,
     out_absorbed_fraction: np.ndarray,
 ) -> None:
@@ -527,15 +559,26 @@ def _compute_star_transmission(
     absorbed, (1 - exp(-tau_ext)) * tau_abs / tau_ext (the rest of the extinguished light is scattered out of the
     line of sight). Writes in-place to the two output arrays.
 
+    With two-phase dust, cloud_log_transmission (2 n_cloud_wavelengths: extinction then absorption) is the cold
+    clouds' sum of N_x log T_chord on the cloud wavelengths; -1 times it, interpolated linearly in log wavelength
+    (cloud_interp_idx/weight), adds to tau_ext (and its absorption part to tau_abs). It is empty otherwise.
+
     AI-generated: claude-opus-5-5
     """
     n_columns = len(columns)
+    n_cloud = len(cloud_log_transmission) // 2
 
     total_column = 0.0
     for k in range(n_columns):
         total_column += columns[k]
 
-    if total_column <= 0.0:  # no dust in front of this star
+    has_clouds = False
+    for c in range(n_cloud):
+        if cloud_log_transmission[c] < 0.0:
+            has_clouds = True
+            break
+
+    if total_column <= 0.0 and not has_clouds:  # no dust in front of this star
         out_transmission[:] = 1.0
         out_absorbed_fraction[:] = 0.0
         return
@@ -551,6 +594,17 @@ def _compute_star_transmission(
         for i in range(n_wave):
             out_transmission[i] += column * opacities_ext[k, i]
             out_absorbed_fraction[i] += column * opacities_abs[k, i]
+
+    if has_clouds:
+        for i in range(n_wave):
+            lower = cloud_interp_idx[i]
+            weight = cloud_interp_weight[i]
+            log_ext = (1.0 - weight) * cloud_log_transmission[lower] + weight * cloud_log_transmission[lower + 1]
+            log_abs = (1.0 - weight) * cloud_log_transmission[n_cloud + lower] + weight * cloud_log_transmission[
+                n_cloud + lower + 1
+            ]
+            out_transmission[i] -= log_ext  # tau_ext for now
+            out_absorbed_fraction[i] -= log_abs  # tau_abs for now
 
     for i in range(n_wave):
         tau_ext = out_transmission[i]
@@ -640,9 +694,94 @@ def compute_column_densities(
     - columns: (n_stars, n_columns) column densities along the LOS, in the units of gas_column_masses per kpc^2
       (comoving)
     """
+    no_clouds = np.zeros(shape=(0, 0), dtype=np.float32)
+    columns, _ = _accumulate_columns(
+        star_pos=star_pos,
+        gas_pos=gas_pos,
+        gas_column_masses=gas_column_masses,
+        gas_cloud_index=np.full(len(gas_pos), -1, dtype=np.int64),
+        cloud_columns=no_clouds,
+        smoothing_lengths=smoothing_lengths,
+        neighbour_offsets=neighbour_offsets,
+        gal_centre=gal_centre,
+        kernel_table=kernel_table,
+        los_axis=los_axis,
+        boxsize=boxsize,
+    )
+
+    return columns
+
+
+@njit(cache=True)
+def compute_two_phase_columns(
+    star_pos: np.ndarray,
+    gas_pos: np.ndarray,
+    gas_column_masses: np.ndarray,
+    gas_cloud_index: np.ndarray,
+    cloud_columns: np.ndarray,
+    smoothing_lengths: np.ndarray,
+    neighbour_offsets: np.ndarray,
+    gal_centre: np.ndarray,
+    kernel_table: np.ndarray,
+    los_axis: int,
+    boxsize: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Computes, for the stars in a galaxy, the column densities of gas quantities along the LOS (as
+    compute_column_densities, here the warm-phase dust of each grain-size bin) and the sum over the gas particles in
+    front of each star of N_x * log(cloud transmission per chord), the cold-cloud term of KIARA's two-phase ISM.
+
+    A gas particle with kernel surface weight w (per comoving kpc^2) at the star's impact parameter is crossed along
+    N_x = w * pi R_p^2 mean chords (4 R_p / 3) of its sphere of radius R_p: the kernel weight integrates to 1 over the
+    particle's cross-section, so N_x averages to one chord. cloud_columns holds pi R_p^2 * log T_chord(lambda) for
+    each particle with clouds, so the same kernel weight that builds the columns gives the cloud term. Returns:
+
+    - columns: (n_stars, n_columns) column densities, as compute_column_densities
+    - cloud_log_transmission: (n_stars, 2 n_cloud_wavelengths) sum of N_x log T_chord, extinction then absorption
+
+    AI-generated: claude-opus-5-5
+    """
+    return _accumulate_columns(
+        star_pos=star_pos,
+        gas_pos=gas_pos,
+        gas_column_masses=gas_column_masses,
+        gas_cloud_index=gas_cloud_index,
+        cloud_columns=cloud_columns,
+        smoothing_lengths=smoothing_lengths,
+        neighbour_offsets=neighbour_offsets,
+        gal_centre=gal_centre,
+        kernel_table=kernel_table,
+        los_axis=los_axis,
+        boxsize=boxsize,
+    )
+
+
+@njit(cache=True)
+def _accumulate_columns(
+    star_pos: np.ndarray,
+    gas_pos: np.ndarray,
+    gas_column_masses: np.ndarray,
+    gas_cloud_index: np.ndarray,
+    cloud_columns: np.ndarray,
+    smoothing_lengths: np.ndarray,
+    neighbour_offsets: np.ndarray,
+    gal_centre: np.ndarray,
+    kernel_table: np.ndarray,
+    los_axis: int,
+    boxsize: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    The LOS loop shared by compute_column_densities and compute_two_phase_columns: kernel-weighted sums over the gas in
+    front of each star of gas_column_masses, and of the cloud_columns row of each particle that has one
+    (gas_cloud_index >= 0).
+
+    AI-generated: claude-opus-5-5
+    """
     n_columns = gas_column_masses.shape[1]
+    n_cloud_columns = cloud_columns.shape[1]
+    cloud_sums = np.zeros(shape=(len(star_pos), n_cloud_columns), dtype=np.float64)
     if len(star_pos) == 0 or len(gas_pos) == 0:  # avoid wasted computations if no gas (or stars)
-        return np.zeros(shape=(len(star_pos), n_columns), dtype=np.float64)
+        return np.zeros(shape=(len(star_pos), n_columns), dtype=np.float64), cloud_sums
 
     # NOTE: this internal unwrapper mutates in place, which is ok, because star/gas pos are copied slices
     unwrap_positions(positions=star_pos, centre=gal_centre, boxsize=boxsize)
@@ -712,7 +851,12 @@ def compute_column_densities(
                 for c in range(n_columns):
                     columns[i, c] += gas_column_masses[g, c] * surface_weight
 
-    return columns
+                cloud_row = gas_cloud_index[g]
+                if cloud_row >= 0:
+                    for c in range(n_cloud_columns):
+                        cloud_sums[i, c] += cloud_columns[cloud_row, c] * surface_weight
+
+    return columns, cloud_sums
 
 
 @njit(cache=True)

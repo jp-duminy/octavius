@@ -6,13 +6,18 @@ Contains:
 
 - a reader for B. T. Draine's tables of absorption and scattering efficiencies Q_abs(a, lambda) and Q_sca(a, lambda)
   for spherical grains, and a function to convert them into the HDF5 table shipped with Octavius;
+- Mie efficiencies of homogeneous spheres (Bohren & Huffman 1983), used to add amorphous carbon to the shipped table;
 - grain_opacities(), which turns a set of grain-size bins (radius and material per bin) into mass extinction and
-  absorption coefficients kappa(lambda) per bin, for single-size bins.
+  absorption coefficients kappa(lambda) per bin, for single-size bins;
+- grain_bin_materials(), which arranges a simulation's carbonaceous and silicate bin masses by optical material,
+  splitting the carbon into aromatic (graphite) and amorphous carbon when the simulation tracks its aromatic share.
 
 The shipped table (data/draine_grain_optics.hdf5) contains graphite (Draine & Lee 1984; Laor & Draine 1993, the
 1/3-2/3 approximation for its anisotropy) and smoothed astronomical silicate (Weingartner & Draine 2001), for 81 radii
 from 0.001 to 10 micron and 241 wavelengths from 0.001 to 1000 micron. The original tables are from
-https://www.astro.princeton.edu/~draine/dust/dust.diel.html
+https://www.astro.princeton.edu/~draine/dust/dust.diel.html. It also contains amorphous carbon, without the 2175 A
+bump: Mie efficiencies from the optical constants of Zubko et al. (1996), for the radii up to 2 micron and the
+wavelengths from 0.05 micron.
 
 """
 
@@ -23,11 +28,13 @@ from pathlib import Path
 # other packages
 import h5py
 import numpy as np
+from numba import njit
 
 # grain material in the snapshot -> optical material in the table
 GRAIN_OPTICS_TABLE = Path(str(files("octavius").joinpath("data", "draine_grain_optics.hdf5")))
 MATERIAL_OPTICS = {
-    "carbonaceous": "graphite",
+    "carbonaceous": "graphite",  # aromatic carbon, the carrier of the 2175 A bump
+    "amorphous_carbon": "amorphous_carbon",
     "silicate": "silicate",
 }
 
@@ -102,6 +109,158 @@ def write_grain_optics_table(graphite_path: Path, silicate_path: Path, output_pa
             group.create_dataset("q_sca", data=q_sca.astype(np.float32), compression="gzip", shuffle=True)
 
 
+def read_lnk_table(lnk_path: Path) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Reads a table of optical constants in optool's .lnk format: comment lines starting with '#' or '!', a line with
+    the number of wavelengths and the material density, then wavelength (micron), n and k. Returns:
+
+    - wavelengths: (n_wavelengths) in micron, ascending
+    - refractive_index: (n_wavelengths) complex n + ik
+
+    AI-generated: claude-opus-5-5
+    """
+    rows = [
+        line.split()
+        for line in Path(lnk_path).read_text().splitlines()
+        if line.strip() and line.lstrip()[0] not in "#!"
+    ]
+    table = np.array([[float(value) for value in row[:3]] for row in rows[1:]])  # the first row is N and density
+    order = np.argsort(table[:, 0])
+
+    return table[order, 0], table[order, 1] + 1j * table[order, 2]
+
+
+@njit(cache=True)
+def mie_efficiencies(refractive_index: complex, size_parameter: float) -> tuple[float, float]:
+    """
+    Extinction and scattering efficiencies Q_ext and Q_sca of a homogeneous sphere with complex refractive index
+    m = n + ik (k >= 0) and size parameter x = 2 pi a / lambda, following BHMIE (Bohren & Huffman 1983, appendix A):
+    the logarithmic derivative of the Riccati-Bessel function of mx by downward recurrence, the Riccati-Bessel functions
+    of x by upward recurrence.
+
+    AI-generated: claude-opus-5-5
+    """
+    m = refractive_index
+    x = size_parameter
+    n_terms = int(x + 4.0 * x ** (1.0 / 3.0) + 2.0)
+    mx = m * x
+    n_start = max(n_terms, int(abs(mx))) + 16
+
+    log_derivative = np.zeros(n_start + 1, dtype=np.complex128)
+    for order in range(n_start, 0, -1):
+        log_derivative[order - 1] = order / mx - 1.0 / (log_derivative[order] + order / mx)
+
+    psi_previous, psi = np.cos(x), np.sin(x)  # psi_{-1}, psi_0
+    chi_previous, chi = -np.sin(x), np.cos(x)  # chi_{-1}, chi_0
+    q_ext, q_sca = 0.0, 0.0
+    for order in range(1, n_terms + 1):
+        psi_next = (2.0 * order - 1.0) * psi / x - psi_previous
+        chi_next = (2.0 * order - 1.0) * chi / x - chi_previous
+        xi, xi_next = psi - 1j * chi, psi_next - 1j * chi_next
+
+        term_a = log_derivative[order] / m + order / x
+        term_b = log_derivative[order] * m + order / x
+        a_n = (term_a * psi_next - psi) / (term_a * xi_next - xi)
+        b_n = (term_b * psi_next - psi) / (term_b * xi_next - xi)
+
+        q_sca += (2.0 * order + 1.0) * (abs(a_n) ** 2 + abs(b_n) ** 2)
+        q_ext += (2.0 * order + 1.0) * (a_n + b_n).real
+
+        psi_previous, psi = psi, psi_next
+        chi_previous, chi = chi, chi_next
+
+    return 2.0 * q_ext / x**2, 2.0 * q_sca / x**2
+
+
+def write_amorphous_carbon_table(lnk_path: Path, table_path: Path, max_radius_micron: float = 2.0) -> None:
+    """
+    Adds amorphous carbon (group 'amorphous_carbon') to the grain optics table: Mie efficiencies on the table's radii
+    up to max_radius_micron and on its wavelengths within those of the optical constants. Octavius's table uses
+    optool's c-z-Zubko1996.lnk, the amorphous carbon of Zubko et al. (1996).
+
+    Parameters
+    ----------
+    lnk_path: Path
+        The optical constants, in optool's .lnk format.
+    table_path: Path
+        The HDF5 grain optics table to add the group to (it must already contain graphite).
+    max_radius_micron: float, optional
+        The largest radius to compute.
+
+    AI-generated: claude-opus-5-5
+    """
+    lnk_wavelengths, refractive_index = read_lnk_table(lnk_path=lnk_path)
+
+    with h5py.File(table_path, "a") as f:
+        table_radii = f["graphite/radii_micron"][:]
+        table_wavelengths = f["graphite/wavelengths_micron"][:]
+        radii = table_radii[table_radii <= max_radius_micron * (1.0 + 1e-6)]
+        wavelengths = table_wavelengths[
+            (table_wavelengths >= lnk_wavelengths[0]) & (table_wavelengths <= lnk_wavelengths[-1])
+        ]
+
+        log_lnk_wavelengths = np.log(lnk_wavelengths)
+        n = np.interp(np.log(wavelengths), log_lnk_wavelengths, refractive_index.real)
+        k = np.abs(np.interp(np.log(wavelengths), log_lnk_wavelengths, refractive_index.imag))
+
+        q_abs = np.empty((len(radii), len(wavelengths)))
+        q_sca = np.empty_like(q_abs)
+        for radius_idx, radius in enumerate(radii):
+            for wavelength_idx, wavelength in enumerate(wavelengths):
+                q_ext, q_sca[radius_idx, wavelength_idx] = mie_efficiencies(
+                    complex(n[wavelength_idx], k[wavelength_idx]), 2.0 * np.pi * radius / wavelength
+                )
+                q_abs[radius_idx, wavelength_idx] = q_ext - q_sca[radius_idx, wavelength_idx]
+
+        if "amorphous_carbon" in f:
+            del f["amorphous_carbon"]
+        group = f.create_group("amorphous_carbon")
+        group.attrs["source_file"] = Path(lnk_path).name
+        group.attrs["source"] = "Mie efficiencies (Bohren & Huffman 1983) with the constants of Zubko et al. (1996)"
+        group.create_dataset("radii_micron", data=radii)
+        group.create_dataset("wavelengths_micron", data=wavelengths)
+        group.create_dataset("q_abs", data=q_abs.astype(np.float32), compression="gzip", shuffle=True)
+        group.create_dataset("q_sca", data=q_sca.astype(np.float32), compression="gzip", shuffle=True)
+
+
+def grain_bin_materials(
+    carbon_masses: np.ndarray,
+    silicate_masses: np.ndarray,
+    aromatic_fraction: np.ndarray | None = None,
+) -> tuple[np.ndarray, list[str]]:
+    """
+    Arranges the dust mass in each grain-size bin by optical material: the carbonaceous bins (graphite optics), then
+    the silicate bins. With the aromatic share of each particle's carbon dust (KIARA's DustAromaticFractions), the
+    carbon is split into aromatic carbon (graphite optics, the 2175 A bump carrier) and amorphous carbon.
+
+    Parameters
+    ----------
+    carbon_masses, silicate_masses: np.ndarray
+        (n, n_bins) carbonaceous and silicate dust mass in each grain-size bin.
+    aromatic_fraction: np.ndarray, optional
+        (n) aromatic share of each particle's carbon dust; without it all the carbon is graphite.
+
+    Returns
+    -------
+    grain_masses: np.ndarray
+        (n, n_materials n_bins) dust mass per material and bin, materials in the order of 'materials'.
+    materials: list[str]
+        (n_materials n_bins) material of each column, for grain_opacities().
+
+    AI-generated: claude-opus-5-5
+    """
+    n_bins = carbon_masses.shape[1]
+
+    if aromatic_fraction is None:
+        grain_masses = np.concatenate((carbon_masses, silicate_masses), axis=1)
+        return grain_masses, ["carbonaceous"] * n_bins + ["silicate"] * n_bins
+
+    aromatic = np.clip(aromatic_fraction, 0.0, 1.0).astype(carbon_masses.dtype)[:, None]
+    grain_masses = np.concatenate((aromatic * carbon_masses, (1 - aromatic) * carbon_masses, silicate_masses), axis=1)
+
+    return grain_masses, ["carbonaceous"] * n_bins + ["amorphous_carbon"] * n_bins + ["silicate"] * n_bins
+
+
 def grain_opacities(
     radii_micron: np.ndarray,
     materials: list[str],
@@ -121,7 +280,7 @@ def grain_opacities(
     radii_micron: np.ndarray
         (n_bins) grain radius of each bin, in micron.
     materials: list[str]
-        (n_bins) material of each bin: 'carbonaceous' or 'silicate'.
+        (n_bins) material of each bin: 'carbonaceous' (graphite), 'amorphous_carbon' or 'silicate'.
     grain_density: float
         Density of the grain material in g/cm^3 (the simulation's value, for consistency with its grain numbers).
     wavelengths_angstrom: np.ndarray

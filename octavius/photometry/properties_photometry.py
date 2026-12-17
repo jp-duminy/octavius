@@ -38,7 +38,7 @@ from .photometry_helpers import (
     KERNEL_INT_MAP,
 )
 from .photometry_tables import read_photometry_table
-from .grain_optics import grain_opacities
+from .grain_optics import grain_bin_materials, grain_opacities
 from .photometry_computations import compute_photometric_properties
 from ..data_management import CODE_UNITS
 from ..utils import guarded_divide
@@ -143,13 +143,44 @@ def run_photometry(simulation_data: SimulationData, config: OctaviusConfig) -> N
     use_grain_bins = config.extinction_law == "GRAIN_BINS"
 
     if use_grain_bins:
-        grain_masses, grain_opacities_ext, grain_opacities_abs = _prepare_grain_bins(
+        grain_masses, grain_opacities_ext, grain_opacities_abs, grain_materials = _prepare_grain_bins(
             gas=gas, sim=sim, wavelengths=wavelengths, constants=constants
         )
     else:
         grain_masses = np.zeros(shape=(0, 0), dtype=np.float32)
         grain_opacities_ext = np.zeros(shape=(0, 0), dtype=np.float64)
         grain_opacities_abs = np.zeros(shape=(0, 0), dtype=np.float64)
+
+    if not config.wind_extinction:
+        if "wind_delay_time" in gas.columns:
+            is_wind = gas["wind_delay_time"] > 0.0
+            grain_masses = remove_wind_dust(dust=grain_masses, is_wind=is_wind) if use_grain_bins else grain_masses
+            logger.info(
+                f"Wind extinction off: the dust of {is_wind.sum()} decoupled wind particles does not attenuate."
+            )
+        else:
+            is_wind = None
+            logger.info("Wind extinction off, but the snapshot has no wind particles.")
+    else:
+        is_wind = None
+
+    use_two_phase = use_grain_bins and config.dust_phases == "TWO_PHASE"
+    if use_two_phase:
+        grain_masses, cloud_index, cloud_columns, cloud_interp_idx, cloud_interp_weight = _prepare_two_phase(
+            gas=gas,
+            sim=sim,
+            grain_masses=grain_masses,
+            grain_materials=grain_materials,
+            wavelengths=wavelengths,
+            constants=constants,
+            clouds_per_particle=config.clouds_per_particle,
+            n_cloud_wavelengths=config.cloud_wavelength_points,
+        )
+    else:
+        cloud_index = np.zeros(shape=0, dtype=np.int64)
+        cloud_columns = np.zeros(shape=(0, 0), dtype=np.float32)
+        cloud_interp_idx = np.zeros(shape=n_wavelengths, dtype=np.int64)
+        cloud_interp_weight = np.zeros(shape=n_wavelengths, dtype=np.float64)
 
     if use_dust:
         dust_mass = gas["dust_mass"]
@@ -160,12 +191,17 @@ def run_photometry(simulation_data: SimulationData, config: OctaviusConfig) -> N
         dust_metallicity = gas["metallicity"]
         logger.debug("Computing dust from Li (2019) relation.")
 
+    if is_wind is not None:  # also for the extinction laws, which use the dust (or metal) column
+        dust_mass = remove_wind_dust(dust=dust_mass, is_wind=is_wind)
+
     gas_data = GasData(
         pos=gas["pos"],
         smoothing_lengths=gas["smoothing_length"],
         dust_mass=dust_mass,
         metallicity=dust_metallicity,
         grain_masses=grain_masses,
+        cloud_index=cloud_index,
+        cloud_columns=cloud_columns,
         offsets=gas_offsets,
         idx_sorted=gas_idx,
     )
@@ -196,6 +232,7 @@ def run_photometry(simulation_data: SimulationData, config: OctaviusConfig) -> N
         use_cosmic_ext=config.use_cosmic_extinction,
         use_dust=use_dust,
         use_grain_bins=use_grain_bins,
+        use_two_phase=use_two_phase,
         use_rotation=use_rotation,
         keep_spectra=config._keep_spectra,  # use for standalone photometry only
         rotation_matrices=rotation_matrices,
@@ -206,6 +243,8 @@ def run_photometry(simulation_data: SimulationData, config: OctaviusConfig) -> N
         dust_law_idx=DUST_CURVE_IDX[config.extinction_law],
         grain_opacities_ext=grain_opacities_ext,
         grain_opacities_abs=grain_opacities_abs,
+        cloud_interp_idx=cloud_interp_idx,
+        cloud_interp_weight=cloud_interp_weight,
         gal_ssfr=gal_ssfr,
         gal_Z=gal_Z,
     )
@@ -303,15 +342,18 @@ def _prepare_grain_bins(
     sim: SimulationAttributes,
     wavelengths: np.ndarray,
     constants: OctaviusConstants,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[str]]:
     """
-    Prepares extinction from the snapshot's dust grain-size bins: each bin is a single grain size, with Draine's
-    optical properties for its material (graphite for carbonaceous grains, astronomical silicate) and the simulation's
-    grain density. Returns:
+    Prepares extinction from the snapshot's dust grain-size bins: each bin is a single grain size, with the optical
+    properties of its material (graphite for carbonaceous grains, astronomical silicate) and the simulation's grain
+    density. If the snapshot has the aromatic share of each particle's carbon dust (KIARA's DustAromaticFractions),
+    only that share is graphite and the rest is amorphous carbon, without the 2175 A bump. Returns:
 
-    - grain_masses: (n_gas, n_bins) dust mass per bin, carbonaceous bins first, then silicate
+    - grain_masses: (n_gas, n_bins) dust mass per bin: carbonaceous bins (aromatic, then amorphous carbon when
+      tracked), then silicate
     - opacities_ext: (n_bins, n_wavelengths) optical depth per unit column (Msun per comoving kpc^2), extinction
     - opacities_abs: (n_bins, n_wavelengths) likewise for absorption alone
+    - materials: (n_bins) material of each bin, for grain_opacities()
 
     AI-generated: claude-opus-5-5
     """
@@ -326,14 +368,21 @@ def _prepare_grain_bins(
 
     radii = sim.dust_grain_radii
     n_radii = len(radii)
-    grain_masses = np.concatenate((gas["dust_masses_carbonaceous"], gas["dust_masses_silicate"]), axis=1)
+    if gas["dust_masses_carbonaceous"].shape[1] != n_radii:
+        raise ValueError(
+            f"Expected {n_radii} grain-size bins per material, found {gas['dust_masses_carbonaceous'].shape[1]}."
+        )
 
-    if grain_masses.shape[1] != 2 * n_radii:
-        raise ValueError(f"Expected {n_radii} grain-size bins per material, found {grain_masses.shape[1] // 2}.")
+    aromatic_fraction = gas["dust_aromatic_fraction"] if "dust_aromatic_fraction" in gas.columns else None
+    grain_masses, materials = grain_bin_materials(
+        carbon_masses=gas["dust_masses_carbonaceous"],
+        silicate_masses=gas["dust_masses_silicate"],
+        aromatic_fraction=aromatic_fraction,
+    )
 
     kappa_ext, kappa_abs = grain_opacities(
-        radii_micron=np.concatenate((radii, radii)),
-        materials=["carbonaceous"] * n_radii + ["silicate"] * n_radii,
+        radii_micron=np.tile(radii, len(materials) // n_radii),
+        materials=materials,
         grain_density=sim.dust_grain_density,
         wavelengths_angstrom=wavelengths,
     )
@@ -342,11 +391,167 @@ def _prepare_grain_bins(
     column_to_cgs = constants.M_SUN_G * (1.0 + sim.redshift) ** 2 / constants.KPC_CM**2
 
     logger.info(
-        f"Extinction from {2 * n_radii} grain-size bins ({radii[0]:.3g}-{radii[-1]:.3g} micron, "
-        f"grain density {sim.dust_grain_density} g/cm^3)."
+        f"Extinction from {len(materials)} grain-size bins ({radii[0]:.3g}-{radii[-1]:.3g} micron, "
+        f"grain density {sim.dust_grain_density} g/cm^3"
+        + (", carbon split by its aromatic share)." if aromatic_fraction is not None else ").")
     )
 
-    return grain_masses, kappa_ext * column_to_cgs, kappa_abs * column_to_cgs
+    return grain_masses, kappa_ext * column_to_cgs, kappa_abs * column_to_cgs, materials
+
+
+def remove_wind_dust(dust: np.ndarray, is_wind: np.ndarray) -> np.ndarray:
+    """
+    Returns a copy of the gas dust (per particle, or per particle and grain-size bin) with none in the decoupled wind
+    particles, for wind_extinction False: the winds are narrow streams launched from the ISM, which the kernel-smoothed
+    dust of the particles spreads over the galaxy.
+
+    AI-generated: claude-opus-5-5
+    """
+    without_winds = dust.copy()
+    without_winds[is_wind] = 0.0
+
+    return without_winds
+
+
+def two_phase_cloud_terms(
+    grain_masses: np.ndarray,
+    cold_fraction: np.ndarray,
+    covering_fraction: np.ndarray,
+    radius: np.ndarray,
+    opacities_ext: np.ndarray,
+    opacities_abs: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    The dust of KIARA's two-phase subgrid ISM, as the KIARA-RT FUV absorption (rt_thermochemistry.c): the dust is split
+    like the gas mass, a fraction f_c of it in cold clouds and the rest in the warm phase. N clouds of radius
+    R_cl = R_p (phi / N)^(1/3) fill a fraction phi of the particle's sphere (radius R_p) and cover a fraction
+    C = N^(1/3) phi^(2/3) of its cross-section. Along a mean chord (4 R_p / 3) the warm dust gives the uniform optical
+    depth times (1 - f_c), and the clouds transmit, on average over where they sit, T_chord = 1 - C (1 - exp(-tau_cl)),
+    with tau_cl = kappa (f_c rho_d / phi) (4 R_cl / 3) = kappa f_c Sigma_p / C along a mean chord of a cloud, where
+    Sigma_p = m_d / (pi R_p^2). For optically thin clouds C tau_cl = kappa f_c Sigma_p and the total is the uniform
+    result; thick clouds remove only the light they cover.
+
+    Parameters (for the particles with clouds)
+    ----------
+    grain_masses: (n, n_bins) dust mass per grain-size bin [Msun]
+    cold_fraction: (n) f_c
+    covering_fraction: (n) C, > 0
+    radius: (n) R_p in comoving kpc
+    opacities_ext, opacities_abs: (n_bins, n_wavelengths) optical depth per unit column (Msun per comoving kpc^2)
+
+    Returns:
+
+    - warm_masses: (n, n_bins) the warm-phase dust, (1 - f_c) grain_masses
+    - cloud_columns: (n, 2 n_wavelengths) pi R_p^2 log T_chord for extinction, then pi R_p^2 log T_chord times
+      tau_abs / tau_ext of the clouds (the absorbed share of the light they remove)
+
+    AI-generated: claude-opus-5-5
+    """
+    area = np.pi * radius**2
+    cloud_column = (cold_fraction / covering_fraction / area)[:, None] * grain_masses  # f_c Sigma_p / C per bin
+    tau_ext = cloud_column @ opacities_ext
+    tau_abs = cloud_column @ opacities_abs
+    removed = covering_fraction[:, None] * (-np.expm1(-tau_ext))
+    log_transmission = np.log(np.clip(1.0 - removed, 1e-300, None))  # C = 1 and thick clouds: no light through
+    absorbed_share = np.divide(tau_abs, tau_ext, out=np.zeros_like(tau_ext), where=tau_ext > 0.0)
+
+    cloud_columns = np.concatenate(
+        (area[:, None] * log_transmission, area[:, None] * log_transmission * absorbed_share), axis=1
+    )
+    warm_masses = (1.0 - cold_fraction)[:, None] * grain_masses
+
+    return warm_masses, cloud_columns
+
+
+def _prepare_two_phase(
+    gas: ParticleStore,
+    sim: SimulationAttributes,
+    grain_masses: np.ndarray,
+    grain_materials: list[str],
+    wavelengths: np.ndarray,
+    constants: OctaviusConstants,
+    clouds_per_particle: float,
+    n_cloud_wavelengths: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Prepares the two-phase dust (two_phase_cloud_terms) from KIARA's subgrid ISM: the cold mass fraction f_c
+    (SubgridColdFraction) and cold-phase density rho_c (SubgridDensities) give the clouds' volume filling fraction
+    phi = f_c rho / rho_c of each particle, as in KIARA-RT. Particles with f_c <= 1e-6 or without a cold-phase density
+    keep all their dust in a uniform phase, as do all particles outside the subgrid ISM. The cloud transmission is
+    evaluated at n_cloud_wavelengths log-spaced wavelengths, and interpolated in log wavelength. Returns:
+
+    - warm_masses: (n_gas, n_bins) grain_masses with the cloud dust removed
+    - cloud_index: (n_gas) row in cloud_columns, -1 for particles without clouds
+    - cloud_columns: (n_cloud, 2 n_cloud_wavelengths), float32
+    - interp_idx, interp_weight: (n_wavelengths) interpolation from the cloud wavelengths
+
+    AI-generated: claude-opus-5-5
+    """
+    for column in ("subgrid_cold_fraction", "subgrid_density", "rho"):
+        if column not in gas.columns:
+            raise ValueError(f"dust_phases TWO_PHASE needs the gas '{column}', which this snapshot does not have.")
+
+    cold_fraction = np.clip(gas["subgrid_cold_fraction"], 0.0, 1.0)
+    rho = gas["rho"]  # physical g/cm^3
+    rho_cold = gas["subgrid_density"]  # physical g/cm^3
+    dust = grain_masses.sum(axis=1)
+
+    has_clouds = (cold_fraction > 1e-6) & (rho_cold > 0.0) & (rho > 0.0) & (dust > 0.0)
+    phi = np.zeros(len(rho))
+    phi[has_clouds] = np.minimum(cold_fraction[has_clouds] * rho[has_clouds] / rho_cold[has_clouds], 1.0)
+    covering = np.minimum(np.cbrt(clouds_per_particle) * phi ** (2.0 / 3.0), 1.0)
+    has_clouds &= covering > 0.0
+    cloudy = np.flatnonzero(has_clouds)
+
+    # particle radius, as KIARA-RT (volume m / rho), in comoving kpc
+    mass_g = gas["mass"][cloudy] * constants.M_SUN_G
+    radius = np.cbrt(3.0 * mass_g / (4.0 * np.pi * rho[cloudy])) / constants.KPC_CM * (1.0 + sim.redshift)
+
+    # cloud wavelengths, log-spaced over the SSP grid, and the interpolation onto it
+    log_wavelengths = np.log10(wavelengths)
+    log_cloud_wavelengths = np.linspace(log_wavelengths[0], log_wavelengths[-1], n_cloud_wavelengths)
+    interp_idx = np.clip(
+        np.searchsorted(log_cloud_wavelengths, log_wavelengths, side="right") - 1, 0, n_cloud_wavelengths - 2
+    ).astype(np.int64)
+    interp_weight = np.clip(
+        (log_wavelengths - log_cloud_wavelengths[interp_idx])
+        / (log_cloud_wavelengths[interp_idx + 1] - log_cloud_wavelengths[interp_idx]),
+        0.0,
+        1.0,
+    )
+
+    radii = sim.dust_grain_radii
+    kappa_ext, kappa_abs = grain_opacities(
+        radii_micron=np.tile(radii, len(grain_materials) // len(radii)),
+        materials=grain_materials,
+        grain_density=sim.dust_grain_density,
+        wavelengths_angstrom=10.0**log_cloud_wavelengths,
+    )
+    column_to_cgs = constants.M_SUN_G * (1.0 + sim.redshift) ** 2 / constants.KPC_CM**2
+
+    warm, cloud_columns = two_phase_cloud_terms(
+        grain_masses=grain_masses[cloudy].astype(np.float64),
+        cold_fraction=cold_fraction[cloudy],
+        covering_fraction=covering[cloudy],
+        radius=radius,
+        opacities_ext=kappa_ext * column_to_cgs,
+        opacities_abs=kappa_abs * column_to_cgs,
+    )
+
+    warm_masses = grain_masses.copy()
+    warm_masses[cloudy] = warm.astype(grain_masses.dtype)
+    cloud_index = np.full(len(rho), -1, dtype=np.int64)
+    cloud_index[cloudy] = np.arange(len(cloudy))
+
+    if dust.sum() > 0.0:
+        in_clouds = (cold_fraction[cloudy] * dust[cloudy]).sum() / dust.sum()
+        logger.info(
+            f"Two-phase dust: {len(cloudy)} of {len(rho)} gas particles have subgrid ISM clouds, holding "
+            f"{in_clouds:.2f} of the dust; covering fraction median {np.median(covering[cloudy]) if len(cloudy) else 0:.3g} "
+            f"({clouds_per_particle:g} clouds per particle, {n_cloud_wavelengths} cloud wavelengths)."
+        )
+
+    return warm_masses, cloud_index, cloud_columns.astype(np.float32), interp_idx, interp_weight
 
 
 def _build_dust_curves(wavelengths: np.ndarray, n_wavelengths: int, alpha: float) -> np.ndarray:

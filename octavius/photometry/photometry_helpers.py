@@ -248,6 +248,8 @@ GasData = namedtuple(
         "dust_mass",
         "metallicity",
         "grain_masses",  # (n_gas, n_bins) dust mass per grain-size bin, (0, 0) unless extinction_law is GRAIN_BINS
+        "cloud_index",  # (n_gas) row of the particle in cloud_columns, -1 without cold clouds ((0) unless TWO_PHASE)
+        "cloud_columns",  # (n_cloud, 2 n_cloud_wavelengths) pi R_p^2 log(cloud transmission per chord), ext then abs
         "offsets",
         "idx_sorted",
     ],
@@ -282,6 +284,8 @@ DustData = namedtuple(
         "dust_law_idx",
         "grain_opacities_ext",  # (n_bins, n_wavelengths) optical depth per unit column, for GRAIN_BINS
         "grain_opacities_abs",
+        "cloud_interp_idx",  # (n_wavelengths) lower cloud-wavelength index for interpolating the cloud transmission
+        "cloud_interp_weight",  # (n_wavelengths) weight of the upper cloud wavelength
         "gal_ssfr",
         "gal_Z",
     ],
@@ -301,6 +305,7 @@ PhotometryConstants = namedtuple(
         "use_cosmic_ext",
         "use_dust",
         "use_grain_bins",
+        "use_two_phase",
         "use_rotation",
         "keep_spectra",
         "rotation_matrices",

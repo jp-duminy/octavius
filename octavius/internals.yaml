@@ -128,6 +128,18 @@ stages:
         over: {band: from_config:bands}  # helper methods exist to make this work (see photometry_tables.py)
       - columns: ["luminosity_fir", "beta", "beta_nodust"]
 
+  properties_sz:
+    label: sz
+    applies_to: [haloes]
+    requires: [properties_core]  # needs the halo centre and r{factor}c
+    needs_particle_columns:
+      gas: [pos, mass, temperature, metallicity, helium_fraction]
+    optional_particle_columns:
+      gas: [electron_abundance]  # n_e / n_H where the snapshot has it, else the gas is taken to be fully ionised
+    outputs:
+      - columns: ["Y{factor}c"]
+        over: {factor: from_config:virial_factors}
+
 # output column conventions
 # stamped onto HDF5 arrays on the output catalogue
 # enforces dtypes, units, and provides descriptors
@@ -464,6 +476,14 @@ output_columns:
     description: "Spectroscopic-like temperature, sum(m rho T^1/4) / sum(m rho T^-3/4), of the hot gas above xray_tsl_temperature_min (Mazzotta et al. 2004)."
 
   # end only black holes
+
+  # SZ (haloes only)
+  "Y{factor}c":
+    over:        {factor: from_config:virial_factors}
+    dtype:       float64
+    unit:        "Mpc**2"
+    a_exp:       0
+    description: "Integrated Compton Y (D_A^2 Y) of the gas within r{factor}c, sigma_T/(m_e c^2) sum N_e k T (non-relativistic)."
 
   "mass_{ptype}_{aperture}kpc":
     over:        {ptype: [gas, star, dm, bh], aperture: from_config:aperture_size}

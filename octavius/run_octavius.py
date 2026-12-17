@@ -70,6 +70,7 @@ from .aggregate_properties import (
     run_ptype_specific_properties,
     run_core_properties,
     run_local_environment,
+    run_sz_properties,
     assign_membership,
 )
 from .photometry import (
@@ -287,6 +288,7 @@ def execute_pipeline(
         "properties_ptype_specific": run_ptype_specific_properties,
         "properties_local_environment": run_local_environment,
         "photometry": run_photometry,
+        "properties_sz": run_sz_properties,
     }
 
     for stage_idx, stage in enumerate(ordered_stages):

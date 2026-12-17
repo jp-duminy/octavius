@@ -73,6 +73,7 @@ class KiaraReader(SwiftReader):
         "mass_H2": "MolecularHydrogenMasses",
         "dust_mass": "DustMasses",
         "wind_delay_time": "DecouplingDelayTimes",
+        "electron_abundance": "ElectronAbundance",  # n_e / n_H
         "dust_masses_carbonaceous": "DustCarbonaceousBinMasses",  # (n_gas, n_bins) dust mass per grain-size bin
         "dust_masses_silicate": "DustSilicateBinMasses",
         "dust_aromatic_fraction": "DustAromaticFractions",  # aromatic (2175 A bump carrier) share of the carbon dust

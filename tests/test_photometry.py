@@ -4,10 +4,18 @@ Tests whether the photometry functions correctly recover known values.
 
 """
 
+# default libraries
+from pathlib import Path
+
 # other packages
+import h5py
 import numpy as np
 
 # internal imports
+from octavius import build_analyser, load_catalogue
+from octavius.data_management import OctaviusConstants
+from octavius.data_management.data_structures import ParticleStore
+from octavius.utils.generate_snapshots import generate_swift_snapshot
 from octavius.photometry.photometry_helpers import extinct_madau
 from octavius.photometry.dust_curves import (
     atten_calzetti,
@@ -37,8 +45,15 @@ from octavius.photometry.grain_optics import (
     grain_bin_materials,
     grain_opacities,
     mie_efficiencies,
+    write_amorphous_carbon_table,
 )
-from octavius.photometry.properties_photometry import two_phase_cloud_terms, remove_wind_dust
+from octavius.photometry.properties_photometry import (
+    _prepare_grain_bins,
+    _prepare_two_phase,
+    remove_wind_dust,
+    two_phase_cloud_terms,
+)
+from tests.test_snapshot_readers import make_reader, read_all
 
 WAVELENGTHS = np.linspace(900, 30000, 500)
 
@@ -103,6 +118,9 @@ def test_kernel_table() -> None:
             volume_integral_3d,
             rtol=1e-2,
             err_msg=f"test_kernel_table failed: {label} projected and volume integrals disagree.",
+        )
+        np.testing.assert_allclose(
+            volume_integral_3d, 1.0, rtol=1e-3, err_msg=f"test_kernel_table failed: {label} is not normalised."
         )
 
 
@@ -717,3 +735,137 @@ def test_remove_wind_dust() -> None:
 
     np.testing.assert_array_equal(without_winds, [[1.0, 2.0], [0.0, 0.0], [5.0, 6.0]])
     np.testing.assert_array_equal(grain_masses[1], [3.0, 4.0])
+
+
+def test_grain_bins_on_mock_catalogue(mock_catalogue: h5py.File) -> None:
+    """
+    Runs the GRAIN_BINS photometry stage of the mock SWIFT-KIARA catalogue with uniform dust, two-phase dust and
+    without the wind dust, and its extinction curves. The mock galaxies hold no gas (it is far below the dense-gas
+    threshold), so this checks that every option runs through the stage, and that galaxies without dust come out
+    unattenuated, with NaN extinction curves; test_prepare_grain_bins_and_two_phase checks the dust itself.
+
+    AI-generated: claude-opus-5-5
+    """
+    cat = load_catalogue(Path(mock_catalogue.filename))
+    analyser = build_analyser(catalogue=cat)
+    sim = analyser._reader.simulation_attributes
+    if sim.dust_grain_radii is None:  # only the KIARA snapshot has grain bins
+        cat.close()
+        return
+
+    galaxies = np.arange(len(cat.galaxies))
+    for options in [
+        {"dust_phases": "UNIFORM", "wind_extinction": True},
+        {"dust_phases": "TWO_PHASE", "wind_extinction": True},
+        {"dust_phases": "UNIFORM", "wind_extinction": False},
+    ]:
+        analyser.update_config(extinction_law="GRAIN_BINS", **options)
+        result = analyser.compute_photometry(group_indices=galaxies)
+        assert np.all(np.isfinite(result.columns["mag_abs_v"]))
+        assert np.all(result.columns["mag_abs_v"] >= result.columns["mag_abs_nodust_v"] - 1e-6)
+
+    wavelengths = np.array([1500.0, 2175.0, 4400.0, 5500.0])
+    result = analyser.compute_extinction_curves(group_indices=galaxies, wavelengths=wavelengths)
+    n_bins = len(sim.dust_grain_radii)
+    assert result.columns["extinction_curve"].shape == (len(galaxies), len(wavelengths))
+    assert (
+        list(result.columns["grain_materials"])
+        == ["carbonaceous"] * n_bins + ["amorphous_carbon"] * n_bins + ["silicate"] * n_bins
+    )  # the snapshot tracks the aromatic share
+    np.testing.assert_array_equal(result.columns["grain_radii"], np.tile(sim.dust_grain_radii, 3))
+    no_dust = result.columns["grain_masses"].sum(axis=1) == 0.0
+    assert np.all(np.isnan(result.columns["extinction_curve"][no_dust]))
+
+    cat.close()
+
+
+def test_prepare_grain_bins_and_two_phase(tmp_path: Path) -> None:
+    """
+    From the gas of a mock KIARA snapshot: the grain bins split each particle's carbon dust into graphite (its
+    aromatic share) and amorphous carbon, followed by the silicate; the two-phase dust keeps all the dust of particles
+    outside the subgrid ISM in the uniform phase and moves part of the rest into clouds.
+
+    AI-generated: claude-opus-5-5
+    """
+    snapshot_path = tmp_path / "snapshot.hdf5"
+    generate_swift_snapshot(path=snapshot_path, model="KIARA")
+    reader = make_reader(snapshot_path=snapshot_path, sim_type="SWIFT-KIARA")
+    sim = reader.simulation_attributes
+    n_bins = len(sim.dust_grain_radii)
+
+    gas = ParticleStore(ptype="gas", n_particles=reader.particle_counts["gas"], is_baryonic=True)
+    for column in [
+        "mass",
+        "rho",
+        "dust_masses_carbonaceous",
+        "dust_masses_silicate",
+        "dust_aromatic_fraction",
+        "subgrid_cold_fraction",
+        "subgrid_density",
+    ]:
+        gas[column] = read_all(reader=reader, ptype="gas", dataset=column)
+
+    wavelengths = np.geomspace(1000.0, 20000.0, 50)
+    constants = OctaviusConstants()
+    grain_masses, opacities_ext, opacities_abs, materials = _prepare_grain_bins(
+        gas=gas, sim=sim, wavelengths=wavelengths, constants=constants
+    )
+
+    assert list(materials) == ["carbonaceous"] * n_bins + ["amorphous_carbon"] * n_bins + ["silicate"] * n_bins
+    carbon, aromatic = gas["dust_masses_carbonaceous"], gas["dust_aromatic_fraction"][:, None]
+    np.testing.assert_allclose(grain_masses[:, :n_bins], aromatic * carbon, rtol=1e-5)
+    np.testing.assert_allclose(grain_masses[:, n_bins : 2 * n_bins], (1.0 - aromatic) * carbon, rtol=1e-5)
+    np.testing.assert_allclose(grain_masses[:, 2 * n_bins :], gas["dust_masses_silicate"], rtol=1e-6)
+    assert opacities_ext.shape == opacities_abs.shape == (3 * n_bins, len(wavelengths))
+    assert np.all(opacities_ext >= opacities_abs) and np.all(opacities_abs > 0.0)
+
+    warm, cloud_index, cloud_columns, interp_idx, interp_weight = _prepare_two_phase(
+        gas=gas,
+        sim=sim,
+        grain_masses=grain_masses,
+        grain_materials=materials,
+        wavelengths=wavelengths,
+        constants=constants,
+        clouds_per_particle=1.0,
+        n_cloud_wavelengths=16,
+    )
+
+    outside = gas["subgrid_cold_fraction"] == 0.0  # half the mock gas is outside the subgrid ISM
+    assert outside.any() and (~outside).any()
+    assert np.all(cloud_index[outside] == -1)
+    np.testing.assert_array_equal(np.sort(cloud_index[~outside]), np.arange((~outside).sum()))
+    np.testing.assert_array_equal(warm[outside], grain_masses[outside])
+    assert np.all(warm[~outside].sum(axis=1) < grain_masses[~outside].sum(axis=1))
+    assert cloud_columns.shape == ((~outside).sum(), 2 * 16) and np.all(np.isfinite(cloud_columns))
+    assert np.all((interp_idx >= 0) & (interp_idx <= 14)) and np.all((interp_weight >= 0.0) & (interp_weight <= 1.0))
+
+
+def test_write_amorphous_carbon_table(tmp_path: Path) -> None:
+    """
+    Adds amorphous carbon to a grain optics table from optical constants in optool's .lnk format: on the table's radii
+    up to the largest one asked for and on its wavelengths within those of the constants, with the Mie efficiencies of
+    each (radius, wavelength) pair. A second call replaces the group.
+
+    AI-generated: claude-opus-5-5
+    """
+    lnk_path = tmp_path / "carbon.lnk"
+    lnk_path.write_text("# test constants\n3 1.8\n2.0 2.0 0.6\n0.1 1.5 0.5\n0.5 1.8 0.6\n")  # unsorted on purpose
+
+    table_path = tmp_path / "optics.hdf5"
+    with h5py.File(table_path, "w") as f:
+        f.create_dataset("graphite/radii_micron", data=[0.01, 0.1, 1.0, 5.0])
+        f.create_dataset("graphite/wavelengths_micron", data=[0.05, 0.2, 1.0, 3.0])
+
+    for _ in range(2):
+        write_amorphous_carbon_table(lnk_path=lnk_path, table_path=table_path, max_radius_micron=1.0)
+
+    with h5py.File(table_path, "r") as f:
+        group = f["amorphous_carbon"]
+        np.testing.assert_array_equal(group["radii_micron"][:], [0.01, 0.1, 1.0])
+        np.testing.assert_array_equal(group["wavelengths_micron"][:], [0.2, 1.0])
+        q_abs, q_sca = group["q_abs"][:], group["q_sca"][:]
+
+    # at 1 micron the constants are interpolated in log wavelength between 0.5 and 2 micron (halfway): n = 1.9, k = 0.6
+    q_ext, q_sca_expected = mie_efficiencies(complex(1.9, 0.6), 2.0 * np.pi * 0.1 / 1.0)
+    np.testing.assert_allclose(q_sca[1, 1], q_sca_expected, rtol=1e-5)  # stored float32
+    np.testing.assert_allclose(q_abs[1, 1], q_ext - q_sca_expected, rtol=1e-5)

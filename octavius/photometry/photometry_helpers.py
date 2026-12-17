@@ -147,7 +147,7 @@ def _quintic_kernel(q: float) -> float:
     if q >= 1.0:
         return 0.0
 
-    normalisation = 81.0 / (359.0 * np.pi)
+    normalisation = 9.0 / (40.0 * np.pi)  # 1 / (120 pi) of the paper's form, times 3^3 for h' = 3h
     u = 3.0 * q  # so the formulae follow the form in the paper (but rescaled)
 
     if q > (2.0 / 3.0):

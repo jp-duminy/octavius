@@ -48,6 +48,7 @@ VALID_EXT_LAWS = frozenset(
     {"COMPOSITE", "POWER_LAW", "CARDELLI", "CONROY", "CALZETTI", "MIX_CALZ_MW", "SMC", "LMC", "GRAIN_BINS"}
 )
 VALID_KERNELS = frozenset(["CUBIC", "QUINTIC"])
+VALID_DUST_PHASES = frozenset({"UNIFORM", "TWO_PHASE"})
 VALID_VIEW_AXES = frozenset({"X", "Y", "Z"})
 BARYONIC_PTYPES = frozenset({"gas", "star", "bh"})
 VALID_GAS_CRITERIA = frozenset({"COLD", "STARFORMING", "COLD_OR_STARFORMING", "DENSE_ONLY"})
@@ -58,6 +59,8 @@ ALWAYS_POSITIVE = frozenset(
         "velocity_factor",
         "n_io_chunks",
         "interpolation_bins",
+        "clouds_per_particle",
+        "cloud_wavelength_points",
         "aperture_size",
         "virial_factors",
         "sfr_massive_star_fraction",
@@ -77,6 +80,7 @@ VALID_ENTRIES: dict[str, frozenset[str]] = {
     "simulation_type": VALID_SIM_TYPES,
     "halo_id_source": VALID_HALO_CATS,
     "extinction_law": VALID_EXT_LAWS,
+    "dust_phases": VALID_DUST_PHASES,
     "viewing_axis": VALID_VIEW_AXES,
     "halo_centre": VALID_HALO_CENTRES,
     "kernel_type": VALID_KERNELS,
@@ -180,9 +184,13 @@ class OctaviusConfig:
 
     bands: list[str] = field(default_factory=lambda: ["all"])
     extinction_law: str = "COMPOSITE"
+    dust_phases: str = "UNIFORM"  # TWO_PHASE: KIARA subgrid ISM clouds (needs extinction_law GRAIN_BINS)
+    clouds_per_particle: float = 1.0  # TWO_PHASE: number of cold clouds per gas particle (as KIARART)
+    cloud_wavelength_points: int = 96  # TWO_PHASE: wavelengths at which the cloud transmission is evaluated
     viewing_axis: str = "Z"
     use_dust: bool = True
     use_cosmic_extinction: bool = True
+    wind_extinction: bool = True  # False: decoupled wind particles add no dust to the extinction
     interpolation_bins: int = 5000
     kernel_type: str = "CUBIC"
     power_law_alpha: float = 1.0
@@ -257,6 +265,12 @@ class OctaviusConfig:
             user_entered = getattr(self, field_name)
             if user_entered is not None and user_entered <= 0:
                 raise ValueError(f"'{field_name}' must be positive (or left blank).")
+
+        # the two-phase dust takes each particle's opacity from its grain-size bins
+        if self.dust_phases == "TWO_PHASE" and self.extinction_law != "GRAIN_BINS":
+            raise ValueError("'dust_phases: TWO_PHASE' needs 'extinction_law: GRAIN_BINS'.")
+        if self.cloud_wavelength_points < 2:
+            raise ValueError("'cloud_wavelength_points' must be at least 2.")
 
         # valid permutations of simulation & halo catalogue
         sim_prefix = self.simulation_type.split("-")[0]
@@ -549,7 +563,10 @@ CODE_UNITS = {
     "dust_mass": DatasetUnits(unit=(u.M_sun)),  # solar masses
     "dust_masses_carbonaceous": DatasetUnits(unit=(u.M_sun)),  # solar masses per grain-size bin
     "dust_masses_silicate": DatasetUnits(unit=(u.M_sun)),
+    "dust_aromatic_fraction": DatasetUnits(unit=u.dimensionless_unscaled),  # aromatic share of the carbon dust (KIARA)
     "dust_mass_fractions": DatasetUnits(unit=(u.dimensionless_unscaled)),
+    "subgrid_cold_fraction": DatasetUnits(unit=u.dimensionless_unscaled),  # cold-phase mass fraction (KIARA)
+    "subgrid_density": DatasetUnits(unit=(u.g / u.cm**3)),  # physical CGS density of the cold phase (KIARA)
     "species_HI": DatasetUnits(unit=u.dimensionless_unscaled),
     "species_H2": DatasetUnits(unit=u.dimensionless_unscaled),
     "HI_abundance": DatasetUnits(unit=u.dimensionless_unscaled),
@@ -636,6 +653,9 @@ DTYPES = {
     "dust_mass": np.float64,
     "dust_masses_carbonaceous": np.float32,  # (n_gas, n_bins): float32 keeps the 2D bins light
     "dust_masses_silicate": np.float32,
+    "dust_aromatic_fraction": np.float32,
+    "subgrid_cold_fraction": np.float64,
+    "subgrid_density": np.float64,
     "rho": np.float64,
     "internal_energy": np.float64,
     "sfr": np.float64,

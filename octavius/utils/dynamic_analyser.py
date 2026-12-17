@@ -316,13 +316,20 @@ class OctaviusAnalyser:
             - ``kappa_ext``, ``kappa_abs``: (n_galaxies, n_wavelengths) extinction and absorption per gram of dust,
               in cm^2/g
             - ``R_V``: (n_galaxies) A_V / (A_B - A_V), with A_B at 4400 Angstrom
-            - ``grain_masses``: (n_galaxies, n_bins) dust mass per bin in Msun, carbonaceous bins then silicate
+            - ``grain_masses``: (n_galaxies, n_bins) dust mass per bin in Msun: carbonaceous bins (graphite; then
+              amorphous carbon when the snapshot tracks the aromatic share of the carbon dust), then silicate
             - ``grain_radii``: (n_bins) radius of each bin in micron
+            - ``grain_materials``: (n_bins) material of each bin: 'carbonaceous', 'amorphous_carbon' or 'silicate'
+            - ``aromatic_fraction``: (n_galaxies) aromatic (graphite) share of the carbon dust, 1 if not tracked
             - ``wavelengths``: (n_wavelengths) in Angstrom
 
         AI-generated: claude-opus-5-5
         """
-        from ..photometry.grain_optics import grain_opacities, galaxy_extinction_curves  # avoid circular import
+        from ..photometry.grain_optics import (  # avoid circular import
+            galaxy_extinction_curves,
+            grain_bin_materials,
+            grain_opacities,
+        )
 
         if self._config.extinction_law != "GRAIN_BINS":
             raise ValueError(
@@ -344,22 +351,29 @@ class OctaviusAnalyser:
         wavelengths = np.asarray(wavelengths, dtype=np.float64)
 
         membership_group = self._collections["galaxies"]._data["membership"]
+        columns = ["dust_masses_carbonaceous", "dust_masses_silicate"]
+        has_aromatic_fraction = self._reader.has_dataset("gas", "dust_aromatic_fraction")
+        if has_aromatic_fraction:
+            columns.append("dust_aromatic_fraction")
         gas = self._extract_ptype(
             ptype="gas",
             membership_group=membership_group,
             group_indices=group_indices,
-            columns=["dust_masses_carbonaceous", "dust_masses_silicate"],
+            columns=columns,
         )
-        grain_masses = np.concatenate(
-            (gas.columns["dust_masses_carbonaceous"], gas.columns["dust_masses_silicate"]), axis=1
-        ).astype(np.float64)
+        grain_masses, materials = grain_bin_materials(
+            carbon_masses=gas.columns["dust_masses_carbonaceous"].astype(np.float64),
+            silicate_masses=gas.columns["dust_masses_silicate"].astype(np.float64),
+            aromatic_fraction=gas.columns["dust_aromatic_fraction"] if has_aromatic_fraction else None,
+        )
 
         # opacities at the requested wavelengths, plus B (4400 A) and V (5500 A) for the normalisation and R_V
         radii = sim.dust_grain_radii
         n_radii = len(radii)
+        bin_radii = np.tile(radii, len(materials) // n_radii)
         kappa_ext, kappa_abs = grain_opacities(
-            radii_micron=np.concatenate((radii, radii)),
-            materials=["carbonaceous"] * n_radii + ["silicate"] * n_radii,
+            radii_micron=bin_radii,
+            materials=materials,
             grain_density=sim.dust_grain_density,
             wavelengths_angstrom=np.concatenate((wavelengths, [4400.0, 5500.0])),
         )
@@ -370,13 +384,22 @@ class OctaviusAnalyser:
         kappa_b = galaxy_kappa_ext[:, -2]
         kappa_v = galaxy_kappa_ext[:, -1]
 
+        # aromatic share of each galaxy's carbon dust (1 when the snapshot does not track it)
+        is_carbon = np.array([material != "silicate" for material in materials])
+        carbon = galaxy_grain_masses[:, is_carbon].sum(axis=1)
+        aromatic = galaxy_grain_masses[:, np.array(materials) == "carbonaceous"].sum(axis=1)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            aromatic_fraction = np.where(carbon > 0.0, aromatic / carbon, np.nan)
+
         columns = {
             "extinction_curve": galaxy_kappa_ext[:, :-2] / kappa_v[:, None],
             "kappa_ext": galaxy_kappa_ext[:, :-2],
             "kappa_abs": galaxy_kappa_abs[:, :-2],
             "R_V": kappa_v / (kappa_b - kappa_v),
             "grain_masses": galaxy_grain_masses,
-            "grain_radii": np.concatenate((radii, radii)),
+            "grain_radii": bin_radii,
+            "grain_materials": np.array(materials),
+            "aromatic_fraction": aromatic_fraction,
             "wavelengths": wavelengths,
         }
 

@@ -75,6 +75,9 @@ class KiaraReader(SwiftReader):
         "wind_delay_time": "DecouplingDelayTimes",
         "dust_masses_carbonaceous": "DustCarbonaceousBinMasses",  # (n_gas, n_bins) dust mass per grain-size bin
         "dust_masses_silicate": "DustSilicateBinMasses",
+        "dust_aromatic_fraction": "DustAromaticFractions",  # aromatic (2175 A bump carrier) share of the carbon dust
+        "subgrid_cold_fraction": "SubgridColdFraction",  # mass fraction of the gas in the cold phase of the subgrid ISM
+        "subgrid_density": "SubgridDensities",  # density of that cold phase (stored physical)
     }
 
     def read_header(self) -> SimulationAttributes:

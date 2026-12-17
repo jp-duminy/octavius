@@ -72,9 +72,13 @@ photometry:
   bands:                      ["sdss", "all", "v"]  # auto expands filters (e.g. "sdss" will give sdss_u, sdss_g etc)
   photometry_table_path:      # leave blank for the Chabrier (2003) IMF table shipped with Octavius
   extinction_law:             COMPOSITE  # GRAIN_BINS: from the snapshot's grain-size bins (KIARA), no assumed curve
+  dust_phases:                UNIFORM    # TWO_PHASE: dust split between KIARA's subgrid cold clouds and warm phase (GRAIN_BINS only)
+  clouds_per_particle:        1.0        # TWO_PHASE: cold clouds per gas particle (KIARART:ism_clouds_per_particle)
+  cloud_wavelength_points:    96         # TWO_PHASE: log-spaced wavelengths for the cloud transmission
   viewing_axis:               Z
   use_dust:                   true
   use_cosmic_extinction:      true
+  wind_extinction:            true       # false: the dust of decoupled wind particles does not attenuate
   interpolation_bins:         5000  # for the approximated kernel integral
   kernel_type:                CUBIC
   power_law_alpha:            1.0

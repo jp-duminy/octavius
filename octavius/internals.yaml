@@ -118,7 +118,11 @@ stages:
       gas: [dust_mass]
     config_particle_columns:  # optional columns read only when a config option has this value
       extinction_law=GRAIN_BINS:
-        gas: [dust_masses_carbonaceous, dust_masses_silicate]
+        gas: [dust_masses_carbonaceous, dust_masses_silicate, dust_aromatic_fraction]
+      dust_phases=TWO_PHASE:
+        gas: [subgrid_cold_fraction, subgrid_density, rho]
+      wind_extinction=FALSE:
+        gas: [wind_delay_time]
     outputs:
       - columns: ["mag_abs_{band}", "mag_abs_nodust_{band}", "mag_app_{band}", "mag_app_nodust_{band}"]
         over: {band: from_config:bands}  # helper methods exist to make this work (see photometry_tables.py)

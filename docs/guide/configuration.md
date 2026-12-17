@@ -164,6 +164,14 @@ Only used when `halo_id_source` is `FOF` (or `SNAP_OR_FOF` and the snapshot has 
 
 `extinction_law`: Specify the extinction law to use. Octavius currently supports `POWER_LAW`, `CALZETTI`, `CONROY`, `CARDELLI`, `SMC`, `LMC`. In addition, two composite extinction laws are provided: `MIX_CALZ_MW` uses Cardelli for galaxies with $\log_{10}(\mathrm{sSFR}) < 0.1 \, \mathrm{Gyr}^{-1}$, Calzetti for $\log_{10}(\mathrm{sSFR}) > 1.0 \, \mathrm{Gyr}^{-1}$, and a linear mix in between; `COMPOSITE` adds a further metallicity dependence, using `MIX_CALZ_MW` for $Z > Z_{\odot}$, `SMC` for $Z < 0.1 Z_{\odot}$, and a linear combination in between. `GRAIN_BINS` computes the extinction from the snapshot's own dust grain-size bins with no assumed curve, for simulations that have them (see [photometry](../features/photometry.md)). (default: `COMPOSITE`).
 
+`dust_phases`: `UNIFORM` spreads each gas particle's dust smoothly over its kernel. `TWO_PHASE` splits it between the cold clouds of KIARA's subgrid ISM and its warm phase, as KIARA-RT does (see [photometry](../features/photometry.md)); it needs `extinction_law: GRAIN_BINS`. (default: `UNIFORM`).
+
+`wind_extinction`: if `false`, the dust of decoupled wind particles does not attenuate starlight, with any extinction law. KIARA's winds are narrow streams launched from the ISM, while their smoothed dust is spread over the galaxy like the ISM's. Snapshots without wind particles are unaffected. (default: `true`).
+
+`clouds_per_particle`: with `TWO_PHASE`, the number of cold clouds in each gas particle, which sets their covering fraction; as `KIARART:ism_clouds_per_particle`. (default: `1.0`).
+
+`cloud_wavelength_points`: with `TWO_PHASE`, the number of log-spaced wavelengths at which the clouds' transmission is computed, before interpolation onto the spectra. (default: `96`).
+
 `viewing_axis`: Specifies the Cartesian axis along which galaxies are viewed (options: `X`, `Y`, `Z`).
 
 `use_dust`: Specifies whether to use dust masses from the snapshot. (default: `True`)

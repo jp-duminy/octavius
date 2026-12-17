@@ -27,11 +27,18 @@ from octavius.photometry.photometry_helpers import (
 )
 from octavius.photometry.photometry_computations import (
     compute_column_densities,
+    compute_two_phase_columns,
     compute_metal_column_densities,
     apply_extinction_law,
     _compute_star_transmission,
 )
-from octavius.photometry.grain_optics import grain_opacities, galaxy_extinction_curves
+from octavius.photometry.grain_optics import (
+    galaxy_extinction_curves,
+    grain_bin_materials,
+    grain_opacities,
+    mie_efficiencies,
+)
+from octavius.photometry.properties_photometry import two_phase_cloud_terms, remove_wind_dust
 
 WAVELENGTHS = np.linspace(900, 30000, 500)
 
@@ -431,6 +438,54 @@ def test_grain_opacities() -> None:
     assert curve[1] > curve[2], "test_grain_opacities failed: no 2175 Angstrom bump from the graphite grains."
 
 
+def test_mie_efficiencies() -> None:
+    """
+    Checks the Mie calculation against Bohren & Huffman's test sphere (m = 1.55, x = 2 pi 0.525 / 0.6328:
+    Q_ext = Q_sca = 3.10543) and the small-grain limit Q_abs = 4 x Im[(m^2 - 1) / (m^2 + 2)].
+
+    AI-generated: claude-opus-5-5
+    """
+    q_ext, q_sca = mie_efficiencies(1.55 + 0.0j, 2.0 * np.pi * 0.525 / 0.6328)
+    np.testing.assert_allclose([q_ext, q_sca], [3.10543, 3.10543], rtol=1e-5)
+
+    index = 1.5 + 0.1j
+    q_ext, q_sca = mie_efficiencies(index, 0.01)
+    np.testing.assert_allclose(q_ext - q_sca, 4.0 * 0.01 * ((index**2 - 1) / (index**2 + 2)).imag, rtol=1e-3)
+
+
+def test_grain_bin_materials() -> None:
+    """
+    Checks the split of the carbon dust into aromatic (graphite) and amorphous carbon, and that amorphous carbon
+    gives no 2175 Angstrom bump.
+
+    AI-generated: claude-opus-5-5
+    """
+    carbon = np.array([[1.0, 2.0], [3.0, 4.0]])  # two particles, two bins
+    silicate = np.array([[5.0, 6.0], [7.0, 8.0]])
+
+    # without the aromatic share, all the carbon is graphite
+    grain_masses, materials = grain_bin_materials(carbon, silicate)
+    np.testing.assert_array_equal(grain_masses, [[1.0, 2.0, 5.0, 6.0], [3.0, 4.0, 7.0, 8.0]])
+    assert materials == ["carbonaceous"] * 2 + ["silicate"] * 2
+
+    grain_masses, materials = grain_bin_materials(carbon, silicate, aromatic_fraction=np.array([1.0, 0.25]))
+    np.testing.assert_allclose(grain_masses, [[1.0, 2.0, 0.0, 0.0, 5.0, 6.0], [0.75, 1.0, 2.25, 3.0, 7.0, 8.0]])
+    assert materials == ["carbonaceous"] * 2 + ["amorphous_carbon"] * 2 + ["silicate"] * 2
+
+    # 0.005 micron grains: graphite rises about fivefold from 1500 to 2175 A, amorphous carbon (whose broad, weak
+    # feature lies near 2700 A) only by a few per cent
+    wavelengths = np.array([1500.0, 2175.0])
+    kappa_ext, _ = grain_opacities(
+        radii_micron=np.array([0.005, 0.005]),
+        materials=["carbonaceous", "amorphous_carbon"],
+        grain_density=2.4,
+        wavelengths_angstrom=wavelengths,
+    )
+    graphite_rise, amorphous_rise = kappa_ext[:, 1] / kappa_ext[:, 0]
+    assert graphite_rise > 3.0, "test_grain_bin_materials failed: no 2175 Angstrom bump from graphite."
+    assert amorphous_rise < 1.5, "test_grain_bin_materials failed: 2175 Angstrom bump from amorphous carbon."
+
+
 def test_star_transmission() -> None:
     """
     Checks the transmitted and absorbed fractions of starlight through a dust screen.
@@ -447,6 +502,9 @@ def test_star_transmission() -> None:
         columns=columns,
         opacities_ext=opacities_ext,
         opacities_abs=opacities_abs,
+        cloud_log_transmission=np.zeros(0),
+        cloud_interp_idx=np.zeros(2, dtype=np.int64),
+        cloud_interp_weight=np.zeros(2),
         out_transmission=transmission,
         out_absorbed_fraction=absorbed_fraction,
     )
@@ -519,8 +577,143 @@ def test_grain_bin_columns_only_with_grain_bins() -> None:
     config = OctaviusConfig.from_yaml(config_path=config_path, cores_per_rank=1, photometry_table_path=None)
     internals = load_internals(internals_filepath=INTERNALS_PATH, config=config)
     photometry = internals.stages["photometry"]
-    grain_columns = {"dust_masses_carbonaceous", "dust_masses_silicate"}
+    grain_columns = {"dust_masses_carbonaceous", "dust_masses_silicate", "dust_aromatic_fraction"}
 
     assert not grain_columns & stage_optional_columns(photometry, config)["gas"]
     grain_config = replace(config, extinction_law="GRAIN_BINS")
     assert grain_columns <= stage_optional_columns(photometry, grain_config)["gas"]
+
+
+def test_two_phase_cloud_limits() -> None:
+    """
+    Checks the two-phase dust against its limits: optically thin clouds give the uniform optical depth (the warm and
+    cloud parts add to kappa Sigma_p per mean chord, whatever f_c), and thick clouds remove only the light they cover.
+
+    AI-generated: claude-opus-5-5
+    """
+    grain_masses = np.array([[1.0, 2.0], [3.0, 0.5]])  # two particles, two bins
+    cold_fraction = np.array([0.8, 0.3])
+    covering = np.array([0.2, 0.5])
+    radius = np.array([0.4, 1.3])
+    opacities = np.array([[1.0, 4.0], [2.0, 0.5]]) * 1e-9  # thin: tau << 1
+    area = np.pi * radius**2
+    sigma_p = grain_masses / area[:, None]  # mean dust column of each particle, per bin
+
+    warm, cloud_columns = two_phase_cloud_terms(
+        grain_masses, cold_fraction, covering, radius, opacities, 0.5 * opacities
+    )
+    tau_uniform = sigma_p @ opacities
+    tau_warm = (warm / area[:, None]) @ opacities
+    tau_clouds = -cloud_columns[:, :2] / area[:, None]
+    np.testing.assert_allclose(tau_warm + tau_clouds, tau_uniform, rtol=1e-5)
+    np.testing.assert_allclose(cloud_columns[:, 2:], 0.5 * cloud_columns[:, :2], rtol=1e-6)  # albedo one half
+
+    # thick clouds: log T per chord is log(1 - C), at every wavelength
+    _, cloud_columns = two_phase_cloud_terms(grain_masses, cold_fraction, covering, radius, opacities * 1e12, opacities)
+    np.testing.assert_allclose(cloud_columns[:, :2] / area[:, None], np.log(1.0 - covering)[:, None] * np.ones(2))
+
+
+def test_two_phase_columns() -> None:
+    """
+    Checks that the two-phase columns are the uniform columns, and that the cloud term is the kernel-weighted sum of
+    the particles' cloud columns (only of the particles with clouds).
+
+    AI-generated: claude-opus-5-5
+    """
+    kernel_table = build_interpolation_table(n_bins=1000, kernel_type=0)
+    neighbour_offsets = np.array([(dx, dy) for dx in range(-1, 2) for dy in range(-1, 2)], dtype=np.int64)
+    geometry = dict(
+        smoothing_lengths=np.array([10.0, 8.0, 9.0]),
+        neighbour_offsets=neighbour_offsets,
+        gal_centre=np.array([500.0, 500.0, 500.0]),
+        kernel_table=kernel_table,
+        los_axis=2,
+        boxsize=1000.0,
+    )
+    star_pos = np.array([[500.0, 500.0, 500.0], [503.0, 501.0, 500.0]])
+    gas_pos = np.array([[500.0, 500.0, 495.0], [502.0, 499.0, 490.0], [501.0, 500.0, 480.0]])
+    masses = np.array([[1.0, 0.5], [2.0, 1.0], [0.3, 0.2]])
+    cloud_index = np.array([1, -1, 0], dtype=np.int64)  # particle 1 has no clouds
+    cloud_columns = np.array([[-0.2, -0.4, -0.1], [-1.0, -3.0, -0.5]], dtype=np.float32)
+
+    columns, clouds = compute_two_phase_columns(
+        star_pos=star_pos.copy(),
+        gas_pos=gas_pos.copy(),
+        gas_column_masses=masses,
+        gas_cloud_index=cloud_index,
+        cloud_columns=cloud_columns,
+        **geometry,
+    )
+    uniform = compute_column_densities(
+        star_pos=star_pos.copy(), gas_pos=gas_pos.copy(), gas_column_masses=masses, **geometry
+    )
+    np.testing.assert_allclose(columns, uniform, rtol=1e-12)
+
+    # the cloud term as a column of the cloud columns themselves (zero for particle 1)
+    as_masses = np.zeros((3, 3))
+    as_masses[0] = cloud_columns[1]
+    as_masses[2] = cloud_columns[0]
+    expected = compute_column_densities(
+        star_pos=star_pos.copy(), gas_pos=gas_pos.copy(), gas_column_masses=as_masses, **geometry
+    )
+    np.testing.assert_allclose(clouds, expected, rtol=1e-6)
+
+
+def test_star_transmission_clouds() -> None:
+    """
+    Checks the cloud term in the transmission: interpolated in wavelength and added to the warm optical depth.
+
+    AI-generated: claude-opus-5-5
+    """
+    columns = np.array([1.0])
+    opacities_ext = np.array([[0.2, 0.4, 0.6]])  # one column, three wavelengths
+    opacities_abs = 0.5 * opacities_ext
+    clouds = np.array([-1.0, -3.0, -0.25, -0.75])  # two cloud wavelengths: extinction, then absorption
+    interp_idx = np.array([0, 0, 0], dtype=np.int64)
+    interp_weight = np.array([0.0, 0.5, 1.0])
+    transmission = np.empty(3)
+    absorbed = np.empty(3)
+
+    _compute_star_transmission(
+        columns=columns,
+        opacities_ext=opacities_ext,
+        opacities_abs=opacities_abs,
+        cloud_log_transmission=clouds,
+        cloud_interp_idx=interp_idx,
+        cloud_interp_weight=interp_weight,
+        out_transmission=transmission,
+        out_absorbed_fraction=absorbed,
+    )
+
+    tau_ext = opacities_ext[0] + np.array([1.0, 2.0, 3.0])
+    tau_abs = opacities_abs[0] + np.array([0.25, 0.5, 0.75])
+    np.testing.assert_allclose(transmission, np.exp(-tau_ext), rtol=1e-12)
+    np.testing.assert_allclose(absorbed, (1.0 - np.exp(-tau_ext)) * tau_abs / tau_ext, rtol=1e-12)
+
+    # clouds alone, with no warm dust in front of the star
+    _compute_star_transmission(
+        columns=np.zeros(1),
+        opacities_ext=opacities_ext,
+        opacities_abs=opacities_abs,
+        cloud_log_transmission=clouds,
+        cloud_interp_idx=interp_idx,
+        cloud_interp_weight=interp_weight,
+        out_transmission=transmission,
+        out_absorbed_fraction=absorbed,
+    )
+    np.testing.assert_allclose(transmission, np.exp(-np.array([1.0, 2.0, 3.0])), rtol=1e-12)
+
+
+def test_remove_wind_dust() -> None:
+    """
+    Checks that only the wind particles lose their dust, in every grain-size bin, and that the input is unchanged.
+
+    AI-generated: claude-opus-5-5
+    """
+    grain_masses = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
+    is_wind = np.array([False, True, False])
+
+    without_winds = remove_wind_dust(dust=grain_masses, is_wind=is_wind)
+
+    np.testing.assert_array_equal(without_winds, [[1.0, 2.0], [0.0, 0.0], [5.0, 6.0]])
+    np.testing.assert_array_equal(grain_masses[1], [3.0, 4.0])

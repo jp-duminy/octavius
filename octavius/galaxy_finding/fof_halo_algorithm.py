@@ -67,6 +67,7 @@ _NEAREST_FIRST = np.argsort(_ROW_GAPS_SQ, kind="stable")
 FULL_ROWS = np.array(_ROW_OFFSETS, dtype=np.int64)[_NEAREST_FIRST]
 FULL_ROW_GAPS_SQ = np.array(_ROW_GAPS_SQ, dtype=np.float64)[_NEAREST_FIRST]
 
+
 def find_fof_haloes(
     dm_pos: np.ndarray,
     boxsize: float,
@@ -310,8 +311,21 @@ def link_haloes(
 
         for k in range(k_start, k_end):
             _link_cell(
-                positions, parents, rank, cell_offsets, unique_cells, row_offsets, k, n_cells_per_dim, boxsize,
-                linking_length_sq, last_plane, False, n_planes, x_offset, periodic_x,
+                positions,
+                parents,
+                rank,
+                cell_offsets,
+                unique_cells,
+                row_offsets,
+                k,
+                n_cells_per_dim,
+                boxsize,
+                linking_length_sq,
+                last_plane,
+                False,
+                n_planes,
+                x_offset,
+                periodic_x,
             )
 
     # serial pass: links from each slab's last STENCIL_REACH planes into the next slab (wrapping periodically)
@@ -323,8 +337,21 @@ def link_haloes(
 
         for k in range(k_start, k_end):
             _link_cell(
-                positions, parents, rank, cell_offsets, unique_cells, row_offsets, k, n_cells_per_dim, boxsize,
-                linking_length_sq, last_plane, True, n_planes, x_offset, periodic_x,
+                positions,
+                parents,
+                rank,
+                cell_offsets,
+                unique_cells,
+                row_offsets,
+                k,
+                n_cells_per_dim,
+                boxsize,
+                linking_length_sq,
+                last_plane,
+                True,
+                n_planes,
+                x_offset,
+                periodic_x,
             )
 
     for i in range(n_particles):
@@ -381,8 +408,17 @@ def _link_cell(
                     continue  # already in the same group, so nothing to check
 
                 if _any_pair_within(
-                    positions, start, end, cell_id, neighbour_start, cell_offsets[kn + 1], unique_cells[kn],
-                    n_cells_per_dim, boxsize, linking_length_sq, x_offset,
+                    positions,
+                    start,
+                    end,
+                    cell_id,
+                    neighbour_start,
+                    cell_offsets[kn + 1],
+                    unique_cells[kn],
+                    n_cells_per_dim,
+                    boxsize,
+                    linking_length_sq,
+                    x_offset,
                 ):
                     union(parent=parents, rank=rank, idx_i=start, idx_j=neighbour_start)
 
@@ -577,8 +613,18 @@ def attach_to_nearest_dm(
         # fast path: every DM particle in a cell shares a label, so if the particle's own cell holds DM (guaranteed
         # within the linking length) and every cell that could hold a closer one agrees, that is the answer
         label, is_uniform = _uniform_neighbour_label(
-            dm_labels, cell_offsets, unique_cells, row_offsets, cx, cy, cz, n_cells_per_dim, linking_length_sq,
-            cell_size_sq, n_planes, periodic_x,
+            dm_labels,
+            cell_offsets,
+            unique_cells,
+            row_offsets,
+            cx,
+            cy,
+            cz,
+            n_cells_per_dim,
+            linking_length_sq,
+            cell_size_sq,
+            n_planes,
+            periodic_x,
         )
         if is_uniform:
             halo_ids[i] = label

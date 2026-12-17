@@ -51,6 +51,7 @@ Features include:
 - Ability to output individual galaxy spectra and re-configure FSPS and attenuation options on-the-fly
 - Ability to build lightcones from galaxy or halo catalogues, optionally including redshift-space distortions
 - Mock X-ray observations of haloes using pyXSIM and SOXS, plus fitting of resulting spectra to extract X-ray properties in annuli
+- Thermal and kinetic SZ maps of haloes and mock SZ telescope observations, after pymsz
 - Highly optimised for speed, memory, and scalability
 - Comprehensive unit and regression tests for stability
 

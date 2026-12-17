@@ -4,12 +4,25 @@ All notable changes to Octavius are recorded here, starting from v0.9.3.1. The f
 
 ## Unreleased
 
-### Two-phase dust in photometry
+### Changes to existing results and interfaces
+
+- **The quintic kernel is now normalised.** Its normalisation was 81/(359π) instead of 9/(40π), so it integrated to 1.0028 rather than 1, and the dust columns of the photometry with `kernel_type: QUINTIC` were 0.28% too high. The default cubic kernel is unchanged.
+- **New catalogue column:** `Y{factor}c` for haloes, from the new `properties_sz` stage (on by default).
+
+### Two-phase dust in photometry (#46), 2026-12-17
 
 - **New option `dust_phases: TWO_PHASE`** (with `extinction_law: GRAIN_BINS`): the dust of each gas particle in KIARA's subgrid ISM is split between cold clouds, which only remove the light they cover, and the warm phase, as in KIARA-RT. New options `clouds_per_particle` and `cloud_wavelength_points`. The default, `UNIFORM`, is unchanged.
 - **Amorphous carbon in `GRAIN_BINS`:** when the snapshot tracks the aromatic share of the carbon dust (KIARA's `DustAromaticFractions`), only that share is treated as graphite, which carries the 2175 Å bump; the rest is amorphous carbon, which has no bump (Mie efficiencies from the Zubko et al. 1996 optical constants, added to the bundled optics table). Without it, all the carbon is graphite, as before. `compute_extinction_curves()` also returns `grain_materials` and each galaxy's `aromatic_fraction`.
 - **New option `wind_extinction`:** `false` leaves the dust of decoupled wind particles out of the extinction, with any extinction law. The default, `true`, is unchanged.
 - **SWIFT reader:** datasets stored in physical units ("Value stored as physical", e.g. `SubgridDensities`) are no longer converted as if they were comoving. No dataset read before is affected.
+
+### SZ maps and mock SZ observations, after pymsz
+
+- **`OctaviusAnalyser.sz_maps()`** makes the Compton-y, y-weighted temperature, kinetic SZ ($\tau v_{\rm los}/c$) and optical depth maps of a halo, following pymsz's `TT_model` and `TK_model` (Weiguang Cui), with a numba projection. The returned `SZMaps` give SZ images at any frequency and write FITS files.
+- **Mock SZ telescopes:** pymsz's SZ spectra, measured bandpasses and `Telescope` (Planck, SPT-SZ, SPT-3G, ACT DR6, SO, CMB-S4 and FYST presets) are included in `octavius.sz`, with Weiguang Cui's permission. The optional `sz` extra installs CAMB for CMB realisations.
+- **`properties_sz` stage:** `Y{factor}c`, the integrated Compton Y within each `r{factor}c`.
+- The SWIFT-KIARA reader now reads `ElectronAbundance`.
+- **Documentation:** a new [SZ Maps](docs/guide/sz.md) page in the Analyser section, and a [Mock SZ Observations](docs/examples/sz_observations.md) example (`examples/sz_cluster.py`).
 
 ## [v0.9.4]
 

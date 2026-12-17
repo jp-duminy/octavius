@@ -59,6 +59,8 @@ The output catalogue will inherit the name of the snapshot prefixed with `octavi
 
 `photometry`: compute [photometric properties](../features/photometry.md) for galaxies (default: `True`).
 
+`properties_sz`: compute the {ref}`SZ properties <sz-properties>` of haloes, the integrated Compton Y within each $r_{\Delta c}$ (default: `True`).
+
 Dependency resolution is performed at runtime; for example, photometry requires gas SFR-weighted metallicities to exist, so if `photometry` is enabled but `properties_ptype_specific` is disabled in the config, `properties_ptype_specific` will be re-enabled. The exception to this is galaxy finding, which will disable its dependent stages as it is considered a pre-processing step.
 
 ## Particles

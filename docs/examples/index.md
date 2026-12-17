@@ -10,10 +10,13 @@ This section contains example scripts of running Octavius and working with its c
 
 [Mock X-ray Observations](xray_observations.md): a mock X-ray observation of a cluster, deprojected and fitted into radial profiles.
 
+[Mock SZ Observations](sz_observations.md): SZ maps and images of a cluster, its integrated Compton Y and radial profile, and a mock SPT-3G observation.
+
 ```{toctree}
 :hidden:
 analysing_snapshots
 loading_catalogues
 standalone_analysis
 xray_observations
+sz_observations
 ```

@@ -50,8 +50,16 @@ $$\tau_\lambda = \sum_k \Sigma_k \, \kappa_k(\lambda), \qquad \kappa_k(\lambda) 
 where $\Sigma_k$ is the dust mass column of bin $k$ in front of the star and $\kappa_k$ its mass opacity.
 
 - Each bin is a single grain radius $a_k$, as in the simulation, and $\rho$ is the simulation's grain density; both are read from the snapshot.
-- The efficiencies $Q$ are B. T. Draine's for graphite (Draine & Lee 1984; Laor & Draine 1993) and smoothed astronomical silicate (Weingartner & Draine 2001), shipped with Octavius. Carbonaceous grains are treated as graphite, which gives the 2175 Å bump.
+- The efficiencies $Q$ are B. T. Draine's for graphite (Draine & Lee 1984; Laor & Draine 1993) and smoothed astronomical silicate (Weingartner & Draine 2001), shipped with Octavius. Carbonaceous grains are treated as graphite, which gives the 2175 Å bump. If the snapshot tracks the aromatic share of each particle's carbon dust (KIARA's `DustAromaticFractions`), only that share is graphite; the rest is amorphous carbon, with Mie efficiencies from the optical constants of Zubko et al. (1996), which has no bump.
 - Each star's dust acts as a screen: scattered light is lost from the line of sight, and none is scattered back into it. `luminosity_fir` counts only the absorbed light.
+
+### Two-Phase Dust
+
+With `dust_phases: TWO_PHASE`, the dust of each gas particle in KIARA's subgrid ISM is split like its mass between cold clouds (a fraction $f_c$, `SubgridColdFraction`) and the warm phase, as in KIARA-RT's FUV absorption. The clouds, at the cold-phase density $\rho_c$ (`SubgridDensities`), fill a fraction $\phi = f_c \rho / \rho_c$ of the particle's volume; $N$ clouds (`clouds_per_particle`) cover a fraction $C = N^{1/3} \phi^{2/3}$ of its cross-section. The warm dust adds to the columns as above. A particle crossed along $N_x$ mean chords of its sphere (radius $R_p$, from its volume $m/\rho$) multiplies the star's transmission by
+
+$$T = \left[1 - C\left(1 - e^{-\tau_{\rm cl}}\right)\right]^{N_x}, \qquad \tau_{\rm cl}(\lambda) = \frac{f_c}{C} \sum_k \frac{m_{d,k}}{\pi R_p^2} \, \kappa_k(\lambda),$$
+
+the mean transmission over where the clouds sit. $N_x$ is the particle's kernel weight at the star's impact parameter times $\pi R_p^2$, which averages to one chord over the particle's cross-section. Optically thin clouds give the uniform result; thick clouds remove only the light they cover. Particles outside the subgrid ISM keep uniform dust.
 
 ## Galaxy Outputs
 

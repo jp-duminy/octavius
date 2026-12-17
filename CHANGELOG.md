@@ -2,6 +2,15 @@
 
 All notable changes to Octavius are recorded here, starting from v0.9.3.1. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Entries give the pull request (#) that brought each change in, with the date it was merged.
 
+## Unreleased
+
+### Two-phase dust in photometry
+
+- **New option `dust_phases: TWO_PHASE`** (with `extinction_law: GRAIN_BINS`): the dust of each gas particle in KIARA's subgrid ISM is split between cold clouds, which only remove the light they cover, and the warm phase, as in KIARA-RT. New options `clouds_per_particle` and `cloud_wavelength_points`. The default, `UNIFORM`, is unchanged.
+- **Amorphous carbon in `GRAIN_BINS`:** when the snapshot tracks the aromatic share of the carbon dust (KIARA's `DustAromaticFractions`), only that share is treated as graphite, which carries the 2175 Å bump; the rest is amorphous carbon, which has no bump (Mie efficiencies from the Zubko et al. 1996 optical constants, added to the bundled optics table). Without it, all the carbon is graphite, as before. `compute_extinction_curves()` also returns `grain_materials` and each galaxy's `aromatic_fraction`.
+- **New option `wind_extinction`:** `false` leaves the dust of decoupled wind particles out of the extinction, with any extinction law. The default, `true`, is unchanged.
+- **SWIFT reader:** datasets stored in physical units ("Value stored as physical", e.g. `SubgridDensities`) are no longer converted as if they were comoving. No dataset read before is affected.
+
 ## [v0.9.4]
 
 ### Changes to existing results and interfaces

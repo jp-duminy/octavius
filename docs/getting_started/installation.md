@@ -20,6 +20,12 @@ pip install "octavius[xray]"
 pip install "octavius[xray-fitting]"
 ```
 
+The SZ maps and mock SZ telescopes need no extras, except CAMB for primary-CMB realisations (see [SZ Maps](../guide/sz.md)):
+
+```bash
+pip install "octavius[sz]"
+```
+
 For developers, please either clone or fork and specify the developer tools.
 
 ```bash

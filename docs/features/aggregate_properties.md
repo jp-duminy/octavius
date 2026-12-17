@@ -156,6 +156,15 @@ X-ray properties are computed for the halo's X-ray emitting gas: gas hotter than
 
 - `temperature_spectroscopic_like`: the spectroscopic-like temperature $\sum m \rho T^{1/4} / \sum m \rho T^{-3/4}$ (Mazzotta et al. 2004) of the X-ray emitting gas above `xray_tsl_temperature_min`, which approximates the temperature a spectral fit would give.
 
+(sz-properties)=
+## SZ Properties
+
+For haloes, the `properties_sz` stage gives the integrated Compton Y of the halo's gas within each spherical overdensity radius:
+
+- `Y{factor}c`: $\frac{\sigma_T}{m_e c^2} \sum N_e k T_e$ over the gas within `r{factor}c` of `centre_pos`, in physical Mpc$^2$ (i.e. $D_A^2\,Y$), for each factor in `virial_factors` (e.g. `Y500c`). It is non-relativistic. $N_e$ comes from the snapshot's electron abundance where there is one, and from fully ionised hydrogen and helium otherwise.
+
+Maps of individual haloes are made with the analyser; see [SZ Maps](../guide/sz.md).
+
 (local-environment-properties)=
 ## Local Environment Properties
 

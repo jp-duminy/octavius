@@ -36,6 +36,9 @@ from numba import (
 import numpy as np
 
 
+from .._core.datasets import INDEX, MEMBERS
+
+
 @njit(cache=True, parallel=True)
 def dispatch_fof6d(
     positions: np.ndarray,
@@ -56,7 +59,7 @@ def dispatch_fof6d(
 
     neighbour_offsets = np.array(  # for symmetric vel criterion
         [(dx, dy, dz) for dx in range(-1, 2) for dy in range(-1, 2) for dz in range(-1, 2) if (dx, dy, dz) > (0, 0, 0)],
-        dtype=np.int64,
+        dtype=INDEX,
     )
 
     for halo_idx in prange(n_haloes):
@@ -129,12 +132,12 @@ def construct_sparse_cell_linked_list(
     grid_extent = (
         pos_max - pos_min
     ) + 2.0 * linking_length  # this is floor divided; add two linking lengths (top/bottom) to encapsulate all particles
-    grid_dims = np.zeros(3, dtype=np.int64)
+    grid_dims = np.zeros(3, dtype=INDEX)
 
     for d in range(3):  # NOTE: profiling says np.floor is unideal, so loop over axes
         grid_dims[d] = np.int64(grid_extent[d] * inv_linking_length) + 1  # +1 so if extent is 0, grid_dims is still 1
 
-    flat_cell_idx = np.empty(shape=n_particles, dtype=np.int64)
+    flat_cell_idx = np.empty(shape=n_particles, dtype=INDEX)
 
     # allocate these here so we don't do lookups in the loop
     origin_x, origin_y, origin_z = grid_origin[0], grid_origin[1], grid_origin[2]
@@ -154,7 +157,7 @@ def construct_sparse_cell_linked_list(
     changes = np.flatnonzero(np.diff(cell_ids_sorted)) + 1
     n_cells = len(changes) + 1
 
-    cell_offsets = np.empty(shape=(n_cells + 1), dtype=np.int64)
+    cell_offsets = np.empty(shape=(n_cells + 1), dtype=INDEX)
     cell_offsets[0] = 0
     cell_offsets[1:-1] = changes
     cell_offsets[-1] = n_particles
@@ -182,8 +185,8 @@ def link_particles(
     """
     n_particles = len(positions)
     linking_length_sq = linking_length**2  # we avoid calls to np.sqrt in the loop by doing comparison in squared space
-    parents = np.arange(n_particles, dtype=np.int32)
-    rank = np.zeros(n_particles, dtype=np.int32)
+    parents = np.arange(n_particles, dtype=MEMBERS)
+    rank = np.zeros(n_particles, dtype=MEMBERS)
 
     scaled_sigmas_sq = (sigmas * velocity_factor) ** 2  # optimisation: precompute these then index
 

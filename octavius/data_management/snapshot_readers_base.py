@@ -39,7 +39,7 @@ from .conventions import (
     gadget_unit_conversion_factor,
 )
 from .._core import DATASET_REGISTRY
-from .._core.datasets import ID
+from .._core.datasets import ID, INDEX
 from .._core.elements import ELEMENT_SYMBOLS, element_fraction_name
 from ..log import get_logger
 
@@ -284,7 +284,7 @@ class SnapshotReader(ABC):
             masks
         ):  # must be sorted so ranks iterate in same order, otherwise rank desync crashes can occur
             slab = slabs[ptype]
-            global_indices = np.arange(slab.start, slab.stop, dtype=np.int64)[masks[ptype]]
+            global_indices = np.arange(slab.start, slab.stop, dtype=INDEX)[masks[ptype]]
             self.global_indices[ptype] = redistribute_data(
                 local_data=global_indices, redistribution_map=maps[ptype], comm=comm
             )
@@ -519,7 +519,7 @@ class SnapshotReader(ABC):
                 group = f[self.inverse_ptype_map[ptype]]
                 if halo_id_name in group:
                     del group[halo_id_name]
-                dataset = group.create_dataset(halo_id_name, shape=(self.particle_counts[ptype],), dtype=np.int64)
+                dataset = group.create_dataset(halo_id_name, shape=(self.particle_counts[ptype],), dtype=ID)
                 dataset.attrs.update(attributes)
 
         return None
@@ -690,7 +690,7 @@ class SwiftReader(SnapshotReader):
         """
         Maps 0-indexed HaloIDs to SWIFT FOFGroupIDs (1-indexed, with SWIFT's sentinel).
         """
-        return np.where(halo_ids == -1, SWIFT_NO_GROUP, halo_ids + 1).astype(np.int64)
+        return np.where(halo_ids == -1, SWIFT_NO_GROUP, halo_ids + 1).astype(ID)
 
     def _derive_sfr(self, ptype: str = "gas") -> np.ndarray:
         """

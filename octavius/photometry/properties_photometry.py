@@ -43,6 +43,7 @@ from .grain_optics import grain_bin_materials, grain_opacities
 from .photometry_computations import compute_photometric_properties
 from ..utils import guarded_divide
 from ..log import get_logger
+from .._core.datasets import INDEX
 
 logger = get_logger()
 
@@ -177,9 +178,9 @@ def run_photometry(simulation_data: SimulationData, config: OctaviusConfig) -> N
             n_cloud_wavelengths=config.cloud_wavelength_points,
         )
     else:
-        cloud_index = np.zeros(shape=0, dtype=np.int64)
+        cloud_index = np.zeros(shape=0, dtype=INDEX)
         cloud_columns = np.zeros(shape=(0, 0), dtype=np.float32)
-        cloud_interp_idx = np.zeros(shape=n_wavelengths, dtype=np.int64)
+        cloud_interp_idx = np.zeros(shape=n_wavelengths, dtype=INDEX)
         cloud_interp_weight = np.zeros(shape=n_wavelengths, dtype=np.float64)
 
     if use_dust:

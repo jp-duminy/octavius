@@ -54,6 +54,7 @@ from ..data_management import (
 )
 
 from ..log import get_logger
+from .._core.datasets import INDEX
 
 logger = get_logger()
 
@@ -235,7 +236,7 @@ def run_core_ptype_pass(
         aligned_mass = data["mass"][
             idx_sorted
         ]  # haloes have inclusive membership, so mass/idx must be aligned to group order
-        aligned_idx_sorted = np.arange(len(radii), dtype=np.int64)  # one-to-one idx mapping
+        aligned_idx_sorted = np.arange(len(radii), dtype=INDEX)  # one-to-one idx mapping
 
         radial = _compute_radial_quantities(
             radii=radii,
@@ -304,7 +305,7 @@ def run_halo_stages(
             boxsize=sim.boxsize,
         )
         masses = data["mass"][idx_sorted]
-        group_idx = np.repeat(np.arange(haloes.n_groups, dtype=np.int64), np.diff(offsets))
+        group_idx = np.repeat(np.arange(haloes.n_groups, dtype=INDEX), np.diff(offsets))
         all_radii_list.append(radii)
         all_masses_list.append(masses)
         all_group_idx_list.append(group_idx)
@@ -424,7 +425,7 @@ def _combined_quantiles(
         )
         masses = data["mass"][idx_sorted]  # align to group-order
         group_idx = np.repeat(
-            np.arange(store.n_groups, dtype=np.int64), np.diff(offsets)
+            np.arange(store.n_groups, dtype=INDEX), np.diff(offsets)
         )  # reconstruct flat group idx array
         radii_list.append(radii)
         masses_list.append(masses)
@@ -553,12 +554,12 @@ def _compute_shrinking_sphere_centre(
         positions.append(data["pos"][idx_sorted])
         velocities.append(data["vel"][idx_sorted])
         masses.append(data["mass"][idx_sorted])
-        group_of.append(np.repeat(np.arange(n_groups, dtype=np.int64), np.diff(offsets)))
+        group_of.append(np.repeat(np.arange(n_groups, dtype=INDEX), np.diff(offsets)))
 
     # gather every member of a halo together, whatever its ptype
     group_of_all = np.concatenate(group_of)
     order = np.argsort(group_of_all, kind="stable")
-    combined_offsets = np.zeros(n_groups + 1, dtype=np.int64)
+    combined_offsets = np.zeros(n_groups + 1, dtype=INDEX)
     combined_offsets[1:] = np.cumsum(np.bincount(group_of_all, minlength=n_groups))
 
     return compute_shrinking_sphere_centre(

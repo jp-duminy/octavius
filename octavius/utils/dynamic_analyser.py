@@ -31,6 +31,7 @@ from scipy.sparse import csr_array
 
 # internal imports
 from .._core import DATASET_REGISTRY
+from .._core.datasets import INDEX
 from ..data_management import (
     SimulationData,
     ParticleStore,
@@ -226,7 +227,7 @@ class OctaviusAnalyser:
         """
         from ..photometry import run_photometry  # avoid circular import
 
-        group_indices = np.sort(np.asarray(group_indices, dtype=np.int64))  # sort to avoid h5py problems
+        group_indices = np.sort(np.asarray(group_indices, dtype=INDEX))  # sort to avoid h5py problems
 
         config = replace(  # HACK: insert _keep_spectra (see photometry)
             self._config, _keep_spectra=keep_spectra
@@ -342,7 +343,7 @@ class OctaviusAnalyser:
         if sim.dust_grain_radii is None or sim.dust_grain_density is None:
             raise ValueError("This snapshot has no dust grain-size bins.")
 
-        group_indices = np.sort(np.asarray(group_indices, dtype=np.int64))  # sort to avoid h5py problems
+        group_indices = np.sort(np.asarray(group_indices, dtype=INDEX))  # sort to avoid h5py problems
         if "galaxies" not in self._collections:
             raise KeyError("'galaxies' is not present in the catalogue.")
 
@@ -425,7 +426,7 @@ class OctaviusAnalyser:
         """
         from ..aggregate_properties import run_ptype_specific_properties  # avoid circular import
 
-        group_indices = np.sort(np.asarray(group_indices, dtype=np.int64))  # sort to avoid h5py problems
+        group_indices = np.sort(np.asarray(group_indices, dtype=INDEX))  # sort to avoid h5py problems
 
         if group_type not in self._collections:
             raise KeyError(f"Group type '{group_type}' is not present in the catalogue.")
@@ -484,7 +485,7 @@ class OctaviusAnalyser:
         """
         if group_type not in self._collections:
             raise KeyError(f"Group type '{group_type}' is not present in the catalogue.")
-        group_indices = np.sort(np.asarray(group_indices, dtype=np.int64))  # sort to avoid h5py problems
+        group_indices = np.sort(np.asarray(group_indices, dtype=INDEX))  # sort to avoid h5py problems
 
         stage = self._internals.stages["properties_local_environment"]
         self._verify_dependencies(stage=stage, group_type=group_type)
@@ -552,7 +553,7 @@ class OctaviusAnalyser:
         """
         from ..aggregate_properties import run_core_properties  # avoid circular import
 
-        group_indices = np.sort(np.asarray(group_indices, dtype=np.int64))  # sort to avoid h5py problems
+        group_indices = np.sort(np.asarray(group_indices, dtype=INDEX))  # sort to avoid h5py problems
 
         if group_type not in self._collections:
             raise KeyError(f"Group type '{group_type}' is not present in the catalogue.")
@@ -639,7 +640,7 @@ class OctaviusAnalyser:
             raise KeyError(self._reader.missing_dataset_message(ptype=ptype, dataset=name))
 
         single_group = np.ndim(group_index) == 0
-        indices = np.atleast_1d(np.asarray(group_index, dtype=np.int64))
+        indices = np.atleast_1d(np.asarray(group_index, dtype=INDEX))
 
         n_groups = len(self._collections[group_type])
         if np.any(indices < 0) or np.any(indices >= n_groups):
@@ -701,9 +702,9 @@ class OctaviusAnalyser:
 
         single_halo = halo_indices is not None and np.ndim(halo_indices) == 0
         if halo_indices is None:
-            indices = np.arange(len(haloes), dtype=np.int64)
+            indices = np.arange(len(haloes), dtype=INDEX)
         else:
-            indices = np.atleast_1d(np.asarray(halo_indices, dtype=np.int64))
+            indices = np.atleast_1d(np.asarray(halo_indices, dtype=INDEX))
         if np.any(indices < 0) or np.any(indices >= len(haloes)):
             raise IndexError(f"Halo indices must lie in [0, {len(haloes)}).")
 
@@ -712,7 +713,7 @@ class OctaviusAnalyser:
         radii = haloes.get_dataset(radius)[indices].astype(np.float64)
         has_radius = np.isfinite(radii) & (radii > 0)
 
-        counts = np.where(has_radius, 0, -1).astype(np.int64)
+        counts = np.where(has_radius, 0, -1).astype(INDEX)
         background_pos = self._reader.read_unmapped_dataset(hdf5_group=hdf5_group, dataset="pos")
         logger.info(
             f"Counting {len(background_pos):,} {hdf5_group} particles within {radius} of {len(indices):,} haloes."
@@ -1041,8 +1042,8 @@ class OctaviusAnalyser:
         total_particles = np.sum(lengths)
 
         # allocate outputs
-        particle_indices = np.empty(total_particles, dtype=np.int64)
-        new_offsets = np.empty(len(group_indices) + 1, dtype=np.int64)  # not snapshot aligned
+        particle_indices = np.empty(total_particles, dtype=INDEX)
+        new_offsets = np.empty(len(group_indices) + 1, dtype=INDEX)  # not snapshot aligned
 
         # construct new offsets from old offsets masked by group indices
         new_offsets[0] = 0
@@ -1203,7 +1204,7 @@ def _build_group_store(
     )
 
     for ptype, subset in subset_data.items():
-        sorted_idx = np.arange(subset.offsets[-1], dtype=np.int64)
+        sorted_idx = np.arange(subset.offsets[-1], dtype=INDEX)
         store.csr_membership[ptype] = (subset.offsets, sorted_idx)
 
     return store
@@ -1226,8 +1227,8 @@ def _resolve_linked_groups(
     unique_map_idx = unique_map_idx[unique_map_idx != -1]  # filter sentinel values
 
     # map from catalogue level to the subset we're running on
-    subset_map = np.full(shape=(np.max(unique_map_idx) + 1), fill_value=-1, dtype=np.int64)
-    subset_map[unique_map_idx] = np.arange(len(unique_map_idx), dtype=np.int64)
+    subset_map = np.full(shape=(np.max(unique_map_idx) + 1), fill_value=-1, dtype=INDEX)
+    subset_map[unique_map_idx] = np.arange(len(unique_map_idx), dtype=INDEX)
     multi_map_link = subset_map[link_values]  # multi-membership mapping (since we did np.unique)
 
     return unique_map_idx, multi_map_link

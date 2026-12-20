@@ -41,6 +41,7 @@ from .geometry import (
     select_in_replica,
     observed_redshift,
 )
+from .._core.datasets import INDEX
 
 logger = get_logger()
 
@@ -385,9 +386,9 @@ def _select(
         "dec": np.degrees(dec),
         "comoving_distance": d,
         "z_cos": z_cos,
-        "snapshot_index": np.full(len(idx), shell.snapshot_index, dtype=np.int64),
-        "group_index": idx.astype(np.int64),
-        "replica": np.broadcast_to(cell, (len(idx), 3)).astype(np.int64),
+        "snapshot_index": np.full(len(idx), shell.snapshot_index, dtype=INDEX),
+        "group_index": idx.astype(INDEX),
+        "replica": np.broadcast_to(cell, (len(idx), 3)).astype(INDEX),
     }
     if vel is not None:
         selection["z_obs"] = observed_redshift(z_cos=z_cos, q=q, vel=transform.vectors(vel[idx]))

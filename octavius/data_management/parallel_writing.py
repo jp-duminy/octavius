@@ -247,7 +247,7 @@ def gather_contiguous_block(
     - block: this rank's block of the indices dataset, in file order
     """
     lengths = np.diff(offsets)
-    positions = np.repeat(displacements - offsets[:-1], lengths) + np.arange(len(indices), dtype=np.int64)
+    positions = np.repeat(displacements - offsets[:-1], lengths) + np.arange(len(indices), dtype=INDEX)
 
     n_ranks = comm.Get_size() if comm is not None else 1
     rank = comm.Get_rank() if comm is not None else 0
@@ -257,7 +257,7 @@ def gather_contiguous_block(
     owner_ranks = np.searchsorted(bounds, positions, side="right") - 1
 
     send_order = np.argsort(owner_ranks, stable=True)
-    send_counts = np.bincount(owner_ranks, minlength=n_ranks).astype(np.int64)
+    send_counts = np.bincount(owner_ranks, minlength=n_ranks).astype(INDEX)
     rec_counts = np.empty_like(send_counts)
     if comm is not None:
         comm.Alltoall(sendbuf=send_counts, recvbuf=rec_counts)
@@ -301,7 +301,7 @@ def build_galaxy_membership_arrays(
     level_halo_rows: list[np.ndarray] = []
     level_galaxy_indices: list[np.ndarray] = []
 
-    current_rows = galaxy_parent_halo_index.astype(np.int64, copy=True)
+    current_rows = galaxy_parent_halo_index.astype(INDEX, copy=True)
     galaxy_indices = np.arange(len(galaxy_parent_halo_index), dtype=INDEX)
 
     while True:  # trace the membership hierarchy, depth level by depth level
@@ -326,7 +326,7 @@ def build_galaxy_membership_arrays(
     else:
         indices = np.empty(0, dtype=INDEX)
 
-    central_galaxy_index = np.full(n_haloes, -1, dtype=np.int64)
+    central_galaxy_index = np.full(n_haloes, -1, dtype=INDEX)
     non_empty = lengths > 0
     central_galaxy_index[non_empty] = indices[
         offsets[:-1][non_empty]
@@ -348,7 +348,7 @@ def build_subhalo_membership_arrays(
     - field_halo_index: the field halo index of each halo
     """
     n_haloes = len(parent_halo_index)
-    field_halo_index = np.full(shape=n_haloes, fill_value=-1, dtype=np.int64)  # initialise with sentinel value
+    field_halo_index = np.full(shape=n_haloes, fill_value=-1, dtype=INDEX)  # initialise with sentinel value
 
     # iterate over each depth level to get field haloes (redundant for many subhaloes but this is cheap)
     current_level = parent_halo_index.copy()

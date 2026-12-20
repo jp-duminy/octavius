@@ -27,6 +27,7 @@ from .photometry_helpers import (
     PhotometryConstants,
 )
 from ..utils import unwrap_positions
+from .._core.datasets import INDEX, MEMBERS
 
 MAGNITUDE_TO_OPTICAL_DEPTH = 0.4 * np.log(10.0)  # tau = 0.921 A, for an extinction A in magnitudes
 
@@ -91,7 +92,7 @@ def compute_photometric_properties(
     # misc
     neighbour_offsets = np.array(  # for dust cells
         [(dx, dy) for dx in range(-1, 2) for dy in range(-1, 2)],
-        dtype=np.int64,
+        dtype=INDEX,
     )
     dtm_slope = -0.104 * phot_constants.redshift + 0.97  # for nodust Li 2019 branch
     dtm_intercept = -0.059 * phot_constants.redshift + 0.005
@@ -213,7 +214,7 @@ def compute_photometric_properties(
         # will hit the cached values in the bin rather than jumping about
         n_stars_gal = star_end - star_start
         n_age_grid = len(ssp_data.ages)
-        ssp_keys = np.empty(n_stars_gal, dtype=np.int64)
+        ssp_keys = np.empty(n_stars_gal, dtype=INDEX)
         local_ages = log_ages[star_slice]
         local_metallicities = star_log_metallicities[star_slice]
 
@@ -699,7 +700,7 @@ def compute_column_densities(
         star_pos=star_pos,
         gas_pos=gas_pos,
         gas_column_masses=gas_column_masses,
-        gas_cloud_index=np.full(len(gas_pos), -1, dtype=np.int64),
+        gas_cloud_index=np.full(len(gas_pos), -1, dtype=INDEX),
         cloud_columns=no_clouds,
         smoothing_lengths=smoothing_lengths,
         neighbour_offsets=neighbour_offsets,
@@ -774,8 +775,6 @@ def _accumulate_columns(
     The LOS loop shared by compute_column_densities and compute_two_phase_columns: kernel-weighted sums over the gas in
     front of each star of gas_column_masses, and of the cloud_columns row of each particle that has one
     (gas_cloud_index >= 0).
-
-    AI-generated: claude-opus-5-5
     """
     n_columns = gas_column_masses.shape[1]
     n_cloud_columns = cloud_columns.shape[1]
@@ -913,8 +912,8 @@ def build_dust_cell_list(
     - inv_cell_width: inverse of the width of each cell (sized to max smoothing length)
     """
     if len(gas_pos) == 0:  # you can't hit this in principle, but I'm leaving it here in case the code changes in future
-        empty = np.empty(0, dtype=np.int64)
-        offsets = np.zeros(1, dtype=np.int64)
+        empty = np.empty(0, dtype=INDEX)
+        offsets = np.zeros(1, dtype=INDEX)
         return empty, offsets, 0, 0, 0.0, 0.0, 0.0  # match type check
 
     # set the maximum cell width to h_max so a star will always access all gas which contributes to its attenutation
@@ -932,7 +931,7 @@ def build_dust_cell_list(
 
     n_particles = len(gas_pos)
     cell_ids = np.empty(
-        shape=n_particles, dtype=np.int32
+        shape=n_particles, dtype=MEMBERS
     )  # NOTE: int32 should suffice here since this is performance-critical
 
     for i in range(n_particles):
@@ -943,7 +942,7 @@ def build_dust_cell_list(
 
     sort_order = np.argsort(cell_ids, kind="quicksort")  # NOTE: dense, not sparse, due to the geometry of the cells
     n_total_cells = n_cells_x * n_cells_y
-    cell_offsets = np.zeros(n_total_cells + 1, dtype=np.int64)
+    cell_offsets = np.zeros(n_total_cells + 1, dtype=INDEX)
 
     # add number of particles in each cell (offsets becomes the number of particles in cell i-1)
     for i in range(n_particles):

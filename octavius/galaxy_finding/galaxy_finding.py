@@ -24,6 +24,7 @@ from .._core import DATASET_REGISTRY
 from ..data_management import OctaviusConfig
 from ..utils import unwrap_positions
 from ..log import get_logger
+from .._core.datasets import ID, INDEX, MEMBERS, PTYPE_CODE
 
 logger = get_logger()
 PTYPE_CODES = {"gas": np.int8(0), "star": np.int8(4), "bh": np.int8(5), "dm": np.int8(1)}  # GIZMO number conventions
@@ -71,9 +72,9 @@ class FOF6DResult:
     @classmethod  # for early return guards
     def empty(cls) -> FOF6DResult:
         return cls(
-            write_keys=np.empty(0, dtype=np.int64),
-            galaxy_ids=np.empty(0, dtype=np.int64),
-            ptype_codes=np.empty(0, dtype=np.int8),
+            write_keys=np.empty(0, dtype=INDEX),
+            galaxy_ids=np.empty(0, dtype=ID),
+            ptype_codes=np.empty(0, dtype=PTYPE_CODE),
             n_galaxies=0,
         )
 
@@ -95,7 +96,7 @@ def find_galaxies(
         logger.warning("No stars found: skipping galaxy finding.")
 
         for ptype in particles:  # this ensures the galaxies GroupStore is not built
-            particles[ptype]["GalID"] = np.full(particles[ptype].n_particles, -1, dtype=np.int64)
+            particles[ptype]["GalID"] = np.full(particles[ptype].n_particles, -1, dtype=ID)
 
         return FOF6DResult.empty()
 
@@ -112,7 +113,7 @@ def find_galaxies(
 
     logger.debug(f"Linking length: {params.linking_length:.3f} ckpc")
 
-    parents = np.full(len(work_data.pos), -1, dtype=np.int32)
+    parents = np.full(len(work_data.pos), -1, dtype=MEMBERS)
     dispatch_fof6d(
         positions=work_data.pos,
         velocities=work_data.vel,
@@ -153,7 +154,7 @@ def prepare_fof6d_data(
     star_halo_ids = particles["star"]["HaloID"]
     max_halo_id = max(
         (
-            int(particles[pt]["HaloID"].max())
+            particles[pt]["HaloID"].max()
             for pt in ("star", "gas", "bh")
             if pt in particles and particles[pt].n_particles > 0
         ),
@@ -167,7 +168,7 @@ def prepare_fof6d_data(
     eligible_haloes = np.where(star_counts >= config.min_stars_per_galaxy)[
         0
     ]  # disregard haloes which would have no galaxies
-    eligible_set = np.zeros(star_counts.shape[0], dtype=bool)
+    eligible_set = np.zeros(star_counts.shape[0], dtype=np.bool)
     eligible_set[eligible_haloes] = True
 
     gas_mask = (
@@ -190,7 +191,7 @@ def prepare_fof6d_data(
 
         pos_list.append(particles[ptype]["pos"][mask])
         vel_list.append(particles[ptype]["vel"][mask])
-        ptype_list.append(np.full(mask.sum(), PTYPE_CODES[ptype], dtype=np.int8))
+        ptype_list.append(np.full(mask.sum(), PTYPE_CODES[ptype], dtype=PTYPE_CODE))
         index_list.append(np.arange(particles[ptype].n_particles)[mask])
         hid_list.append(halo_ids[mask])
 
@@ -214,10 +215,10 @@ def prepare_fof6d_data(
         empty_data = FOF6DData(
             pos=np.empty((0, 3), dtype=DATASET_REGISTRY["pos"].dtype),
             vel=np.empty((0, 3), dtype=DATASET_REGISTRY["vel"].dtype),
-            ptype_codes=np.empty(0, dtype=np.int8),
-            write_keys=np.empty(0, dtype=np.int64),
-            starts=np.empty(0, dtype=np.int64),
-            ends=np.empty(0, dtype=np.int64),
+            ptype_codes=np.empty(0, dtype=PTYPE_CODE),
+            write_keys=np.empty(0, dtype=INDEX),
+            starts=np.empty(0, dtype=INDEX),
+            ends=np.empty(0, dtype=INDEX),
         )
         return empty_data, params
 
@@ -327,8 +328,8 @@ def extract_galaxies_from_parents(
         if len(valid_parents) == 0:
             continue
 
-        parent_to_gal_id = np.full(len(component_sizes), -1, dtype=np.int64)
-        parent_to_gal_id[valid_parents] = np.arange(len(valid_parents), dtype=np.int64) + galaxy_id_offset
+        parent_to_gal_id = np.full(len(component_sizes), -1, dtype=INDEX)
+        parent_to_gal_id[valid_parents] = np.arange(len(valid_parents), dtype=INDEX) + galaxy_id_offset
 
         particle_gal_ids = parent_to_gal_id[halo_parents]
         assigned = particle_gal_ids >= 0
@@ -357,7 +358,7 @@ def store_fof6d_results(particles: dict[str, ParticleStore], result: FOF6DResult
     GalID column.
     """
     for ptype in particles:
-        particles[ptype]["GalID"] = np.full(particles[ptype].n_particles, -1, dtype=np.int64)  # NOTE: sentinel value
+        particles[ptype]["GalID"] = np.full(particles[ptype].n_particles, -1, dtype=ID)  # NOTE: sentinel value
 
         mask = result.ptype_codes == PTYPE_CODES[ptype]
 

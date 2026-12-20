@@ -13,6 +13,8 @@ from numba import (
 )  # NOTE: be careful with prange: it should parallelise over groups but not over particles, otherwise results become non-deterministic
 # https://stackoverflow.com/questions/68236463/python-numba-non-deterministic-results
 
+from .._core.datasets import INDEX
+
 
 @njit(cache=True, parallel=True)
 def sum_per_group(
@@ -105,7 +107,7 @@ def max_idx_per_group(
     - max_idx_per_group: (n_groups) array of the particle-ordered index corresponding to the maximum value of 'values' in each group.
     """
     max_val = np.full(shape=n_groups, fill_value=-np.inf)
-    max_idx_per_group = np.full(shape=n_groups, fill_value=-1, dtype=np.int64)  # -1 sentinel value
+    max_idx_per_group = np.full(shape=n_groups, fill_value=-1, dtype=INDEX)  # -1 sentinel value
 
     for g in prange(n_groups):
         for idx in range(offsets[g], offsets[g + 1]):
@@ -131,7 +133,7 @@ def min_idx_per_group(
     - min_idx_per_group: (n_groups) array of the particle-ordered index corresponding to the minimum value of 'values' in each group.
     """
     min_val = np.full(shape=n_groups, fill_value=np.inf)
-    min_idx_per_group = np.full(shape=n_groups, fill_value=-1, dtype=np.int64)  # -1 sentinel value
+    min_idx_per_group = np.full(shape=n_groups, fill_value=-1, dtype=INDEX)  # -1 sentinel value
 
     for g in prange(n_groups):
         for idx in range(offsets[g], offsets[g + 1]):
@@ -151,7 +153,7 @@ def first_idx_per_group(offsets: np.ndarray, idx_sorted: np.ndarray, n_groups: i
 
     - first_idx_per_group: an (n_groups) array of the particle-ordered index corresponding to the first particle in each group.
     """
-    first_idx_per_group = np.full(shape=n_groups, fill_value=-1, dtype=np.int64)
+    first_idx_per_group = np.full(shape=n_groups, fill_value=-1, dtype=INDEX)
 
     for g in prange(n_groups):
         if offsets[g] < offsets[g + 1]:  # empty group guard

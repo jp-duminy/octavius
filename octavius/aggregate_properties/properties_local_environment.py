@@ -19,7 +19,7 @@ from scipy.spatial import KDTree  # remember, always pass boxsize
 from numba import njit, prange
 
 # internal imports
-from .._core.datasets import PTYPE_CODE, TOTALS
+from .._core.datasets import PTYPE_CODE, TOTALS, INDEX
 from ..log import get_logger
 from ..data_management import build_group_csr
 
@@ -159,7 +159,7 @@ def compute_galaxy_aperture_masses(  # FIXME: aperture masses of galaxies at edg
                 if len(neighbour_list) == 0:  # empty aperture guard
                     continue
 
-                neighbours = np.asarray(neighbour_list, dtype=np.int64)
+                neighbours = np.asarray(neighbour_list, dtype=INDEX)
                 per_ptype_masses[aperture_idx, galaxy, :] = np.bincount(  # bincount group sum trick
                     halo_ptype_codes[neighbours], weights=halo_mass[neighbours], minlength=n_ptypes
                 )

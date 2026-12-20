@@ -257,7 +257,7 @@ class SimbaReader(GadgetReader):
         """
         Maps 0-indexed HaloIDs to GIZMO's convention (1-indexed, with 0 as the sentinel).
         """
-        return halo_ids.astype(np.int64) + 1
+        return halo_ids.astype(ID) + 1
 
     def _derive_mass_HI(self, ptype: str = "gas") -> np.ndarray:
         """

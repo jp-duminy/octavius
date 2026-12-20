@@ -19,10 +19,13 @@ from astropy.cosmology import FLRW
 from scipy.integrate import cumulative_simpson
 from scipy.optimize import brentq
 
+# internal imports
+from .._core.datasets import INDEX
+
 FIELD_SHAPES = ("square", "circle")
 RANDOMISE_MODES = ("none", "snapshot", "replica")
 VIEWING_AXES = ("x", "y", "z")
-SPEED_OF_LIGHT_KMS = 299792.458
+SPEED_OF_LIGHT_KMS = 299792.458  # FIXME: move to use OctaviusConstants?
 
 
 class DistanceRedshiftTable:
@@ -212,8 +215,8 @@ def replica_cells(boxsize: float, d_min: float, d_max: float, theta_max: float) 
         (M, 3) integer offsets.
     """
     transverse = d_max * np.sin(theta_max)
-    lo = np.floor(np.array([-transverse, -transverse, d_min * np.cos(theta_max)]) / boxsize).astype(np.int64)
-    hi = np.floor(np.array([transverse, transverse, d_max]) / boxsize).astype(np.int64)
+    lo = np.floor(np.array([-transverse, -transverse, d_min * np.cos(theta_max)]) / boxsize).astype(INDEX)
+    hi = np.floor(np.array([transverse, transverse, d_max]) / boxsize).astype(INDEX)
 
     axes = [np.arange(lo[k], hi[k] + 1) for k in range(3)]
     cells = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, 3)

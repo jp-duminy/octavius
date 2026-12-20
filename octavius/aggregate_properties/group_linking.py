@@ -172,7 +172,7 @@ def assign_galaxy_halo_indices(
     for ptype in available_baryonic_ptypes:
         offsets, idx_sorted = galaxies.get_particle_csr(ptype=ptype)
         all_subhids.append(particles[ptype]["SubhaloID"][idx_sorted])
-        group_idx = np.repeat(np.arange(galaxies.n_groups, dtype=np.int64), np.diff(offsets))
+        group_idx = np.repeat(np.arange(galaxies.n_groups, dtype=INDEX), np.diff(offsets))
         all_galaxy_idx.append(group_idx)
 
     subhids, galaxy_idx = np.concatenate(all_subhids), np.concatenate(all_galaxy_idx)
@@ -207,7 +207,7 @@ def _trim_galaxy_interlopers(
     csr_cache: dict[str, tuple[np.ndarray, np.ndarray]] = {}  # so the reassignment can be vectorised
     for ptype in available_baryonic_ptypes:
         offsets, idx_sorted = galaxies.get_particle_csr(ptype=ptype)
-        galaxy_idx = np.repeat(np.arange(galaxies.n_groups, dtype=np.int64), np.diff(offsets))
+        galaxy_idx = np.repeat(np.arange(galaxies.n_groups, dtype=INDEX), np.diff(offsets))
         sub_ids = particles[ptype]["SubhaloID"][idx_sorted]
         csr_cache[ptype] = (idx_sorted, galaxy_idx)
 
@@ -254,8 +254,8 @@ def _find_galaxy_parent(
     """
     For each galaxy, determine its parent subhalo index and parent membership fraction from the subhalo info. Returns a tuple of (parent_halo_index, parent_membership_fraction).
     """
-    counts = np.zeros(n_subhaloes, dtype=np.int64)
-    parent_halo_index = np.full(shape=n_galaxies, fill_value=-1, dtype=np.int64)
+    counts = np.zeros(n_subhaloes, dtype=INDEX)  # TODO: MEMBERS
+    parent_halo_index = np.full(shape=n_galaxies, fill_value=-1, dtype=INDEX)
     parent_membership_frac = np.full(shape=n_galaxies, fill_value=0, dtype=np.float32)
 
     for g in range(n_galaxies):

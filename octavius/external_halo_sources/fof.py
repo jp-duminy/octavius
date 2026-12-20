@@ -26,6 +26,7 @@ from ..data_management.snapshot_readers_base import HALO_ID_PROVENANCE
 from ..galaxy_finding.fof_halo_mpi import find_fof_haloes_mpi
 from ..log import get_logger
 from ..version import __version__
+from .._core.datasets import ID
 
 logger = get_logger()
 
@@ -169,7 +170,7 @@ class FOFHaloSource(HaloSource):
             if ptype != "dm" and ptype not in attached:
                 logger.info(f"FOF: {ptype} not in halo_attach_ptypes, so given no halo.")
                 n = self.reader.particle_counts[ptype] if slabs is None else slabs[ptype].stop - slabs[ptype].start
-                halo_ids[ptype] = np.full(n, -1, dtype=np.int64)
+                halo_ids[ptype] = np.full(n, -1, dtype=ID)
 
         # baryon positions are read lazily during attachment, so separate out the read time
         timings["attaching baryons"] -= baryon_pos.read_time

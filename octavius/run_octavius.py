@@ -80,6 +80,7 @@ from .lightcone import build_lightcone
 from .log import configure_logger, get_logger, clean_logs, instantiation_message, output_summary, BANNER
 from .utils import repack_catalogue
 from .version import __version__
+from ._core.datasets import ID, INDEX
 
 # internal filepaths
 CONFIG_PATH = Path(__file__).parent / "config.yaml"  # development config
@@ -243,7 +244,7 @@ def execute_pipeline(
 
     else:  # other functions have guards built for no galaxies so we set IDs equal to the sentinel value
         for ptype in particles:
-            particles[ptype]["GalID"] = np.full(particles[ptype].n_particles, -1, dtype=np.int64)
+            particles[ptype]["GalID"] = np.full(particles[ptype].n_particles, -1, dtype=ID)
         fof6d_result = FOF6DResult.empty()
 
     with timer("Initialise group data structures", timings=timings):
@@ -301,7 +302,7 @@ def execute_pipeline(
     if reader.global_indices is not None:
         particle_indices = reader.global_indices
     else:
-        particle_indices = {ptype: np.arange(len(particles[ptype]), dtype=np.int64) for ptype in particles}
+        particle_indices = {ptype: np.arange(len(particles[ptype]), dtype=INDEX) for ptype in particles}
 
     with timer("Save data", timings=timings):
         membership_arrays = construct_membership_arrays(
@@ -420,7 +421,7 @@ def analyse_snapshot(
         logger.info("Rank halo allocations broadcast successfully.")
 
         if rank != 0:
-            halo_to_rank = np.empty(halo_to_rank_length, dtype=np.int64)  # malloc
+            halo_to_rank = np.empty(halo_to_rank_length, dtype=INDEX)  # malloc
 
         comm.Bcast(halo_to_rank, root=0)  # capital B broadcast for halo_to_rank
         subhalo_info = (
@@ -570,7 +571,7 @@ def _count_catalogue_groups(catalogue_path: Path) -> tuple[int, int, int]:
     """
     with h5py.File(catalogue_path, "r") as f:
         n_galaxies = len(f["galaxy_data/membership/field_halo_index"]) if "galaxy_data" in f else 0
-        depth = f["halo_data/membership/depth"][...] if "halo_data" in f else np.zeros(0, dtype=np.int64)
+        depth = f["halo_data/membership/depth"][...] if "halo_data" in f else np.zeros(0, dtype=INDEX)
 
     n_field_haloes = int(np.sum(depth == 0))
     return n_galaxies, n_field_haloes, len(depth) - n_field_haloes

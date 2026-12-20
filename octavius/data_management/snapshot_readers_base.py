@@ -35,13 +35,12 @@ from .physics import (
     derive_simulation_attributes,
 )
 from .conventions import (
-    ELEMENT_SYMBOLS,
     SimulationAttributes,
-    element_fraction_name,
     gadget_unit_conversion_factor,
 )
 from .._core import DATASET_REGISTRY
 from .._core.datasets import ID
+from .._core.elements import ELEMENT_SYMBOLS, element_fraction_name
 from ..log import get_logger
 
 logger = get_logger()

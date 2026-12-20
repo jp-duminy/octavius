@@ -20,7 +20,7 @@ from numba import njit, prange
 
 # internal imports
 from .._core import DATASET_REGISTRY
-from ..data_management.conventions import element_fraction_name
+from .._core.elements import element_fraction_name
 from ..data_management.parallel_reading import split_slab
 from ..utils.helpers import unwrap_positions
 from ..log import get_logger

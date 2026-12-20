@@ -30,8 +30,6 @@ from .pipeline_management import (
     validate_stage_requirements as validate_stage_requirements,
 )
 from .conventions import (
-    CODE_UNITS as CODE_UNITS,
-    DTYPES as DTYPES,
     OctaviusConstants as OctaviusConstants,
     OctaviusConfig as OctaviusConfig,
     output_catalogue_path as output_catalogue_path,

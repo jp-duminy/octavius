@@ -73,7 +73,7 @@ def read_halo_ids(self, ptype: str, slab: slice = slice(None)) -> np.ndarray:
 
 The inherited methods will handle MPI parallelism for you, as will the pipeline. This logic is in `data_management/parallel_reading.py`. 
 
-Simulation-specific formats are abstract and as such it is not possible to provide a unified guide. It is easiest to refer to the existing code to see the various overrides and quirks in the implemented subclasses. Please refer to `CODE_UNITS` and `DTYPES` in `data_management/conventions.py` for information on how to parse the datasets. If your simulation format does not fit the existing generics, please [open an issue](https://github.com/jp-duminy/octavius/issues).
+Simulation-specific formats are abstract and as such it is not possible to provide a unified guide. It is easiest to refer to the existing code to see the various overrides and quirks in the implemented subclasses. Please refer to `DATASET_REGISTRY` in `_core/datasets.py` for information on how to parse the datasets. If your simulation format does not fit the existing generics, please [open an issue](https://github.com/jp-duminy/octavius/issues).
 
 Finally, all we need to do is update the existing `build_reader()` method to return our new reader. At the bottom of `snapshot_readers.py`, you will find a dictionary to map the configuration file entry to your reader, where you should make a new entry.
 

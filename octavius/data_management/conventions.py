@@ -1,7 +1,8 @@
 """
 
-This file can be thought of as a backend warehouse. It contains code units, dtypes,
-snapshot unit conversions and physical constants. Also defines the snapshot reader.
+This file can be thought of as a backend warehouse.
+
+# TODO: move the config and constants to the new modules.
 
 """
 
@@ -542,146 +543,6 @@ class SimulationAttributes:
     # dust grain-size bins (single-size bins), for snapshots that have them (e.g. KIARA)
     dust_grain_radii: np.ndarray | None = None  # micron, one radius per bin, shared by all grain materials
     dust_grain_density: float | None = None  # g/cm^3, the simulation's grain material density
-
-
-@dataclass(frozen=True, slots=True)
-class DatasetUnits:
-    """
-    Astropy unit with the a_exponent baked in; SWIFT cares not for h factors and we divide them out in GIZMO, so we omit it.
-    """
-
-    unit: u.UnitBase
-    a_exponent: int = 0
-
-
-# TODO: combine CODE_UNITS and DTYPES into one central abstraction
-CODE_UNITS = {
-    "pos": DatasetUnits(unit=u.kpc, a_exponent=1),  # kpc * a
-    "vel": DatasetUnits(unit=(u.km / u.s)),  # peculiar
-    "potential": DatasetUnits(unit=u.km**2 / u.s**2),  # (km/s)**2
-    "mass": DatasetUnits(unit=u.M_sun),  # solar masses
-    "mass_HI": DatasetUnits(unit=u.M_sun),  # solar masses
-    "mass_H2": DatasetUnits(unit=u.M_sun),  # solar masses
-    "dust_mass": DatasetUnits(unit=(u.M_sun)),  # solar masses
-    "dust_masses_carbonaceous": DatasetUnits(unit=(u.M_sun)),  # solar masses per grain-size bin
-    "dust_masses_silicate": DatasetUnits(unit=(u.M_sun)),
-    "dust_aromatic_fraction": DatasetUnits(unit=u.dimensionless_unscaled),  # aromatic share of the carbon dust (KIARA)
-    "dust_mass_fractions": DatasetUnits(unit=(u.dimensionless_unscaled)),
-    "subgrid_cold_fraction": DatasetUnits(unit=u.dimensionless_unscaled),  # cold-phase mass fraction (KIARA)
-    "subgrid_density": DatasetUnits(unit=(u.g / u.cm**3)),  # physical CGS density of the cold phase (KIARA)
-    "species_HI": DatasetUnits(unit=u.dimensionless_unscaled),
-    "species_H2": DatasetUnits(unit=u.dimensionless_unscaled),
-    "HI_abundance": DatasetUnits(unit=u.dimensionless_unscaled),
-    "H2_fraction": DatasetUnits(unit=u.dimensionless_unscaled),
-    "internal_energy": DatasetUnits(unit=(u.cm**2 / u.s**2)),  # CGS
-    "temperature": DatasetUnits(unit=u.K),  # kelvin
-    "metallicity": DatasetUnits(unit=u.dimensionless_unscaled),  # dimensionless
-    "age": DatasetUnits(unit=u.Gyr),
-    "rho": DatasetUnits(unit=(u.g / u.cm**3)),  # CGS
-    "rhocrit": DatasetUnits(unit=(u.M_sun / u.kpc**3)),
-    "helium_fraction": DatasetUnits(unit=u.dimensionless_unscaled),
-    "electron_abundance": DatasetUnits(unit=u.dimensionless_unscaled),
-    "sfr": DatasetUnits(unit=(u.M_sun / u.yr)),  # solar masses/yr
-    "bhmass": DatasetUnits(unit=u.M_sun),  # solar masses
-    "bhmdot": DatasetUnits(unit=(u.M_sun / u.yr)),  # solar masses/yr
-    "smoothing_length": DatasetUnits(unit=u.kpc, a_exponent=1),  # ckpc
-    "wind_delay_time": DatasetUnits(unit=u.Gyr),  # time left as a decoupled wind particle (0 if not a wind)
-}
-
-# element symbols keyed by their full names (as SWIFT names its element columns), up to germanium to cover Chem5
-ELEMENT_SYMBOLS = {
-    "Hydrogen": "H",
-    "Helium": "He",
-    "Lithium": "Li",
-    "Beryllium": "Be",
-    "Boron": "B",
-    "Carbon": "C",
-    "Nitrogen": "N",
-    "Oxygen": "O",
-    "Fluorine": "F",
-    "Neon": "Ne",
-    "Sodium": "Na",
-    "Magnesium": "Mg",
-    "Aluminium": "Al",
-    "Aluminum": "Al",
-    "Silicon": "Si",
-    "Phosphorus": "P",
-    "Sulfur": "S",
-    "Sulphur": "S",
-    "Chlorine": "Cl",
-    "Argon": "Ar",
-    "Potassium": "K",
-    "Calcium": "Ca",
-    "Scandium": "Sc",
-    "Titanium": "Ti",
-    "Vanadium": "V",
-    "Chromium": "Cr",
-    "Manganese": "Mn",
-    "Iron": "Fe",
-    "Cobalt": "Co",
-    "Nickel": "Ni",
-    "Copper": "Cu",
-    "Zinc": "Zn",
-    "Gallium": "Ga",
-    "Germanium": "Ge",
-}
-
-
-def element_fraction_name(symbol: str) -> str:
-    """
-    Returns the Octavius name of the mass fraction of an element (e.g. 'O' -> 'fraction_O').
-
-    AI-generated: claude-opus-5-5
-    """
-    return f"fraction_{symbol}"
-
-
-# element mass fractions are dimensionless
-CODE_UNITS.update(
-    {
-        element_fraction_name(symbol): DatasetUnits(unit=u.dimensionless_unscaled)
-        for symbol in set(ELEMENT_SYMBOLS.values())
-    }
-)
-
-# TODO: allow particle float datasets to be dropped to 32-bit in config, hardcode ID datatypes
-DTYPES = {
-    "particle_id": np.int64,
-    "ptype": np.int8,  # this allows up to 256 ptypes
-    # NOTE: quantities requiring 64-bit precision
-    "pos": np.float64,
-    "vel": np.float64,
-    "mass": np.float64,
-    "dust_mass": np.float64,
-    "dust_masses_carbonaceous": np.float32,  # (n_gas, n_bins): float32 keeps the 2D bins light
-    "dust_masses_silicate": np.float32,
-    "dust_aromatic_fraction": np.float32,
-    "subgrid_cold_fraction": np.float64,
-    "subgrid_density": np.float64,
-    "rho": np.float64,
-    "internal_energy": np.float64,
-    "sfr": np.float64,
-    "metallicity": np.float64,
-    "mass_HI": np.float64,
-    "mass_H2": np.float64,
-    "potential": np.float64,
-    "age": np.float64,
-    "bhmass": np.float64,
-    "bhmdot": np.float64,
-    "smoothing_length": np.float64,
-    "wind_delay_time": np.float64,
-    # NOTE: external halo readers (AHF) sometimes store absurdly large integers for HIDs
-    "HaloID": np.int64,
-    "GalID": np.int64,
-    "parent_halo": np.int64,
-    "ngas": np.int32,  # largest halo in simba had 19mil particles; this should suffice
-    "nstar": np.int32,
-    "ndm": np.int32,
-    "nbh": np.int32,
-    "csr_offsets": np.int64,
-    "csr_lengths": np.int32,  # same justification as for nparticles
-    "csr_indices": np.int64,
-}
 
 
 # FIXME: currently pinned to default GIZMO only

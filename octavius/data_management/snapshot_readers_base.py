@@ -420,7 +420,7 @@ class SnapshotReader(ABC):
         """
         Helper to get single/double precision for datasets through the user preference.
         """
-        if self.precision == "single":
+        if self.precision == "SINGLE":
             return np.float32
 
         return DATASET_REGISTRY[dataset].dtype

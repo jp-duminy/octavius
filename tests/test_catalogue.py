@@ -18,6 +18,7 @@ from tests.validation.output_validation import (
     validate_mass_budget,
 )
 from octavius import load_catalogue, build_analyser, OctaviusConfig
+from octavius._core.datasets import TOTALS
 
 CONFIG_PATH = Path(__file__).parent.parent / "octavius" / "config.yaml"
 
@@ -145,7 +146,7 @@ def test_get_particle_data(mock_catalogue: h5py.File) -> None:
     # the summed particle masses should match the catalogue stellar mass
     catalogue_star_mass = cat.galaxies.get_dataset("mass_star", to_units="Msun", to_physical=True)
     star_mass_kg = analyser.get_particle_data(name="mass", ptype="star", group_index=0, to_units="kg")
-    np.testing.assert_allclose(star_mass_kg.sum(), catalogue_star_mass[0] * 1.98841e30, rtol=1e-4)
+    np.testing.assert_allclose(star_mass_kg.sum(dtype=TOTALS), catalogue_star_mass[0] * 1.98841e30, rtol=1e-4)
 
     # several groups, including a repeated one (groups can share particles)
     values, offsets = analyser.get_particle_data(name="mass", ptype="star", group_index=[0, 0])

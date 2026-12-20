@@ -19,7 +19,7 @@ import numpy as np
 from numba import njit, prange
 
 # internal imports
-from ..data_management import CODE_UNITS
+from .._core import DATASET_REGISTRY
 from ..data_management.conventions import element_fraction_name
 from ..data_management.parallel_reading import split_slab
 from ..utils.helpers import unwrap_positions
@@ -148,6 +148,6 @@ def read_physical_columns(
     unwrap_positions(positions=data["pos"], centre=centre, boxsize=reader.simulation_attributes.boxsize)
 
     for name in columns:
-        data[name] *= scale_factor ** CODE_UNITS[name].a_exponent  # comoving to physical
+        data[name] *= scale_factor ** DATASET_REGISTRY[name].a_exponent  # comoving to physical
 
     return data

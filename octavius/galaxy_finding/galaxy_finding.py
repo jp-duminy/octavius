@@ -20,7 +20,8 @@ import numpy as np
 
 # internal imports
 from .fof6d_algorithm import dispatch_fof6d
-from ..data_management import DTYPES, OctaviusConfig
+from .._core import DATASET_REGISTRY
+from ..data_management import OctaviusConfig
 from ..utils import unwrap_positions
 from ..log import get_logger
 
@@ -211,8 +212,8 @@ def prepare_fof6d_data(
     if len(pos_list) == 0:
         logger.warning("No valid particles found: skipping galaxy finding.")
         empty_data = FOF6DData(
-            pos=np.empty((0, 3), dtype=DTYPES["pos"]),
-            vel=np.empty((0, 3), dtype=DTYPES["vel"]),
+            pos=np.empty((0, 3), dtype=DATASET_REGISTRY["pos"].dtype),
+            vel=np.empty((0, 3), dtype=DATASET_REGISTRY["vel"].dtype),
             ptype_codes=np.empty(0, dtype=np.int8),
             write_keys=np.empty(0, dtype=np.int64),
             starts=np.empty(0, dtype=np.int64),
@@ -221,7 +222,7 @@ def prepare_fof6d_data(
         return empty_data, params
 
     # NOTE: in-halo concatenation, could be expensive
-    all_pos, all_vel = np.concatenate(pos_list, dtype=DTYPES["pos"]), np.concatenate(vel_list, dtype=DTYPES["vel"])
+    all_pos, all_vel = np.concatenate(pos_list), np.concatenate(vel_list)
     all_ptype, all_halo_ids = np.concatenate(ptype_list), np.concatenate(hid_list)
     all_write_key = np.concatenate(index_list)
 

@@ -32,7 +32,7 @@ import h5py
 import numpy as np
 
 # internal imports
-from .conventions import DTYPES
+from .._core.datasets import INDEX, MEMBERS
 from .parallel_reading import RedistributionMap, redistribute_data
 from ..data_management.csr import build_group_csr, propagate_membership_csr
 from ..log import get_logger
@@ -139,13 +139,13 @@ def write_catalogue(
                         )  # diff(offsets) gives (n-1) lengths array
                     else:
                         rank_lengths.append(
-                            np.empty(0, dtype=DTYPES["csr_lengths"])
+                            np.empty(0, dtype=MEMBERS)
                         )  # if data isn't on a rank (think high-z snaps) the ordering must be preserved
 
                 flat_lengths = np.concatenate(rank_lengths)
                 order = sort_orders[group_type]
                 sorted_lengths = flat_lengths[order]
-                sorted_offsets = np.empty(len(sorted_lengths) + 1, dtype=DTYPES["csr_offsets"])
+                sorted_offsets = np.empty(len(sorted_lengths) + 1, dtype=INDEX)
                 sorted_offsets[0] = 0
                 np.cumsum(
                     sorted_lengths, out=sorted_offsets[1:]
@@ -182,7 +182,7 @@ def write_catalogue(
                     )
 
                     ds = membership_grp.create_dataset(
-                        f"{ptype}_indices", shape=(sorted_offsets[-1],), dtype=DTYPES["csr_indices"]
+                        f"{ptype}_indices", shape=(sorted_offsets[-1],), dtype=INDEX
                     )  # indices initialised to empty
                     ds.attrs["description"] = (
                         f"Particle-level snapshot indices for {ptype}; for particle p, raw_snapshot_dataset[p], recovers the value of p in the raw snapshot dataset columns."
@@ -217,8 +217,8 @@ def write_catalogue(
         csr = rank_membership_data.get(key)
         rank_blocks[key] = gather_contiguous_block(
             displacements=rank_write_positions[key],
-            offsets=csr.offsets if csr is not None else np.zeros(1, dtype=DTYPES["csr_offsets"]),
-            indices=csr.indices if csr is not None else np.empty(0, dtype=DTYPES["csr_indices"]),
+            offsets=csr.offsets if csr is not None else np.zeros(1, dtype=INDEX),
+            indices=csr.indices if csr is not None else np.empty(0, dtype=INDEX),
             comm=comm,
         )
 
@@ -269,7 +269,7 @@ def gather_contiguous_block(
     received_indices = redistribute_data(indices, redistribution_map, comm)
 
     block_start = int(bounds[rank])
-    block = np.empty(bounds[rank + 1] - block_start, dtype=DTYPES["csr_indices"])
+    block = np.empty(bounds[rank + 1] - block_start, dtype=INDEX)
     assert len(received_positions) == len(block), "membership indices do not tile the output dataset"
     block[received_positions - block_start] = received_indices
 
@@ -297,26 +297,26 @@ def build_galaxy_membership_arrays(
     - lengths: ndarray of galaxy lengths
     - central_galaxy_index: the index into galaxy_data which corresponds to a halo's most-massive galaxy
     """
-    lengths = np.zeros(n_haloes, dtype=DTYPES["csr_lengths"])
+    lengths = np.zeros(n_haloes, dtype=MEMBERS)
     level_halo_rows: list[np.ndarray] = []
     level_galaxy_indices: list[np.ndarray] = []
 
     current_rows = galaxy_parent_halo_index.astype(np.int64, copy=True)
-    galaxy_indices = np.arange(len(galaxy_parent_halo_index), dtype=DTYPES["csr_indices"])
+    galaxy_indices = np.arange(len(galaxy_parent_halo_index), dtype=INDEX)
 
     while True:  # trace the membership hierarchy, depth level by depth level
         valid_mask = current_rows >= 0
         if not valid_mask.any():
             break
 
-        lengths += np.bincount(current_rows[valid_mask], minlength=n_haloes).astype(DTYPES["csr_lengths"])
+        lengths += np.bincount(current_rows[valid_mask], minlength=n_haloes).astype(MEMBERS)
         level_halo_rows.append(current_rows[valid_mask])
         level_galaxy_indices.append(galaxy_indices[valid_mask])
         current_rows[valid_mask] = halo_parent[current_rows[valid_mask]]  # walk one level up; roots become -1
 
-    offsets = np.empty(len(lengths) + 1, dtype=DTYPES["csr_offsets"])
+    offsets = np.empty(len(lengths) + 1, dtype=INDEX)
     offsets[0] = 0
-    np.cumsum(lengths, out=offsets[1:], dtype=DTYPES["csr_offsets"])
+    np.cumsum(lengths, out=offsets[1:], dtype=INDEX)
 
     if level_halo_rows:
         flat_halo_rows = np.concatenate(level_halo_rows)
@@ -324,7 +324,7 @@ def build_galaxy_membership_arrays(
         pair_order = np.lexsort((flat_galaxy_indices, flat_halo_rows))  # by halo row, then galaxy ascending
         indices = flat_galaxy_indices[pair_order]
     else:
-        indices = np.empty(0, dtype=DTYPES["csr_indices"])
+        indices = np.empty(0, dtype=INDEX)
 
     central_galaxy_index = np.full(n_haloes, -1, dtype=np.int64)
     non_empty = lengths > 0
@@ -367,7 +367,7 @@ def build_subhalo_membership_arrays(
         parent_ids=parent_halo_index,
         n_groups=n_haloes,
     )
-    inclusive_lengths = np.diff(inclusive_offsets).astype(DTYPES["csr_lengths"])
+    inclusive_lengths = np.diff(inclusive_offsets).astype(MEMBERS)
 
     return inclusive_idx, inclusive_offsets, inclusive_lengths, field_halo_index
 

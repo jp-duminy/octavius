@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from ..data_management import ParticleStore, GroupStore, SimulationData, OctaviusConfig
     from ..external_halo_sources import SubhaloInformation
-from ..data_management import DTYPES, build_group_csr, build_galaxy_store
+from ..data_management import build_group_csr, build_galaxy_store
 from .aggregate_helpers import first_idx_per_group
 
 # other packages
@@ -21,6 +21,7 @@ import numpy as np
 from numba import njit
 
 # internal imports
+from .._core.datasets import ID, INDEX
 from ..log import get_logger
 
 logger = get_logger()
@@ -128,8 +129,8 @@ def assign_galaxy_field_indices(
         hids_list.append(store["HaloID"])
 
     all_gids, all_hids = (
-        np.concatenate(gids_list, dtype=DTYPES["GalID"]),
-        np.concatenate(hids_list, dtype=DTYPES["HaloID"]),
+        np.concatenate(gids_list, dtype=ID),
+        np.concatenate(hids_list, dtype=ID),
     )
     in_galaxy = all_gids >= 0
     all_gids, all_hids = all_gids[in_galaxy], all_hids[in_galaxy]
@@ -143,7 +144,7 @@ def assign_galaxy_field_indices(
     if invalid_galaxies > 0:
         logger.warning(f"{invalid_galaxies} galaxies have no baryonic particles!")
 
-    galaxy_halo_id = np.full(shape=galaxies.n_groups, fill_value=-1, dtype=DTYPES["HaloID"])
+    galaxy_halo_id = np.full(shape=galaxies.n_groups, fill_value=-1, dtype=ID)
     galaxy_halo_id[valid] = all_hids[first_particle_idx[valid]]
 
     field_ids = haloes.group_ids[:n_field_haloes]
@@ -180,7 +181,7 @@ def assign_galaxy_halo_indices(
     subhids = subhids[order]  # sorted here (so the numba function can assume so)
 
     lengths = np.bincount(galaxy_idx, minlength=galaxies.n_groups)
-    gal_offsets = np.empty(len(lengths) + 1, dtype=DTYPES["csr_offsets"])
+    gal_offsets = np.empty(len(lengths) + 1, dtype=INDEX)
     gal_offsets[0] = 0
     np.cumsum(lengths, out=gal_offsets[1:])
 

@@ -20,6 +20,7 @@ from astropy.cosmology import FLRW
 import numpy as np
 
 # internal imports
+from .._core import DATASET_REGISTRY
 from ..log import get_logger
 
 logger = get_logger()
@@ -698,21 +699,16 @@ def gadget_unit_conversion_factor(dataset: str, h: float, a: float) -> float:
         "rho": (1e10 * u.M_sun * h**2 / (u.kpc**3 * a**3)),
         "internal_energy": (u.km**2 / u.s**2),
         "sfr": (u.M_sun / u.yr),
-        "metallicity": (u.dimensionless_unscaled),
-        "fHI": (u.dimensionless_unscaled),
-        "fH2": (u.dimensionless_unscaled),
         "age": (u.Gyr),
         "bhmass": (1e10 * u.M_sun / h),
         "bhmdot": (1e10 * u.M_sun / (h * u.kpc / (u.km / u.s))),
-        "helium_fraction": (u.dimensionless_unscaled),
-        "electron_abundance": (u.dimensionless_unscaled),
         "dust_mass": (1e10 * u.M_sun / h),
         "smoothing_length": (u.kpc * a / h),
         "wind_delay_time": (u.kpc / (u.km / u.s) / h),  # GIZMO code time unit
     }
 
     snap_unit = conversions[dataset]
-    target = CODE_UNITS[dataset]
+    target = DATASET_REGISTRY[dataset]
     target_quantity = a**target.a_exponent * target.unit
 
     factor = (

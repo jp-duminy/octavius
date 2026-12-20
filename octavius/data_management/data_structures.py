@@ -29,7 +29,8 @@ from dataclasses import dataclass
 import numpy as np
 
 # internal imports
-from .conventions import DTYPES, SimulationAttributes, OctaviusConstants
+from .._core.datasets import INDEX, ID
+from .conventions import SimulationAttributes, OctaviusConstants
 from .csr import (
     build_group_csr,
     propagate_membership_csr,
@@ -134,8 +135,8 @@ class GroupStore:
         if self.n_groups == 0:
             logger.debug(f"Empty GroupStore for {group_key}")
 
-        self.id_to_idx = np.full(shape=max_id + 1, fill_value=-1, dtype=DTYPES["particle_id"])
-        self.id_to_idx[group_ids] = np.arange(self.n_groups, dtype=DTYPES["csr_offsets"])
+        self.id_to_idx = np.full(shape=max_id + 1, fill_value=-1, dtype=ID)
+        self.id_to_idx[group_ids] = np.arange(self.n_groups, dtype=INDEX)
 
         if original_ids is not None:
             self.columns["original_id"] = original_ids
@@ -182,7 +183,7 @@ class GroupStore:
         """
         Returns the corresponding index array from the group ID array (vectorised).
         """
-        id_to_idx = np.full(len(group_id), -1, dtype=DTYPES["csr_offsets"])
+        id_to_idx = np.full(len(group_id), -1, dtype=INDEX)
         valid = (group_id >= 0) & (group_id < len(self.id_to_idx))
         id_to_idx[valid] = self.id_to_idx[
             group_id[valid]

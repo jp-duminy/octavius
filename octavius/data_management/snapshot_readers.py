@@ -27,14 +27,13 @@ import h5py
 import numpy as np
 
 # internal imports
+from .._core import DATASET_REGISTRY
+from .._core.datasets import ID
 from .parallel_reading import redistribute_data, split_slab
 from .physics import (
     TNGConstants,
     calculate_temperature,
     calculate_tng_x_neutral,
-)
-from .conventions import (
-    DTYPES,
 )
 from .snapshot_readers_base import SnapshotReader, SwiftReader, GadgetReader
 from ..log import get_logger
@@ -248,9 +247,7 @@ class SimbaReader(GadgetReader):
                 chunk_length = chunk.stop - chunk.start
                 raw_halo_ids[offset : offset + chunk_length] = halo_hdf5_dataset[chunk]
 
-            raw_halo_ids = raw_halo_ids.astype(
-                DTYPES.get("HaloID", np.int64), copy=False
-            )  # change dtype here otherwise you get int overflow
+            raw_halo_ids = raw_halo_ids.astype(ID, copy=False)  # change dtype here otherwise you get int overflow
 
         raw_halo_ids -= 1  # shift IDs left to compensate with Octavius sentinel
 
@@ -488,11 +485,11 @@ class TNGReader(GadgetReader):
         dm_mass = dm_mass_raw * self.unit_conversions["mass"]
 
         if self.subset_indices is not None:
-            return np.full(shape=len(self.subset_indices), fill_value=dm_mass, dtype=np.float64)
+            return np.full(shape=len(self.subset_indices), fill_value=dm_mass, dtype=DATASET_REGISTRY["mass"].dtype)
 
         slab = self.slabs["dm"]
         slab_length = slab.stop - slab.start
-        dm_masses = np.full(slab_length, dm_mass, dtype=np.float64)
+        dm_masses = np.full(slab_length, dm_mass, dtype=DATASET_REGISTRY["mass"].dtype)
         dm_masses = dm_masses[self.masks["dm"]]
 
         if self.maps is not None:

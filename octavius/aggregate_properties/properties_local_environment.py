@@ -19,8 +19,8 @@ from scipy.spatial import KDTree  # remember, always pass boxsize
 from numba import njit, prange
 
 # internal imports
+from .._core.datasets import PTYPE_CODE, TOTALS
 from ..log import get_logger
-from ..data_management.conventions import DTYPES
 from ..data_management import build_group_csr
 
 logger = get_logger()
@@ -116,9 +116,9 @@ def compute_galaxy_aperture_masses(  # FIXME: aperture masses of galaxies at edg
         offsets = offsets[: n_field_haloes + 1]
         field_csrs[ptype] = offsets, idx_sorted
 
-    per_ptype_masses = np.zeros(shape=(n_apertures, n_gals, n_ptypes), dtype=DTYPES["mass"])
-    HI_mass = np.zeros(shape=(n_apertures, n_gals), dtype=DTYPES["mass"])
-    H2_mass = np.zeros(shape=(n_apertures, n_gals), dtype=DTYPES["mass"])
+    per_ptype_masses = np.zeros(shape=(n_apertures, n_gals, n_ptypes), dtype=TOTALS)
+    HI_mass = np.zeros(shape=(n_apertures, n_gals), dtype=TOTALS)
+    H2_mass = np.zeros(shape=(n_apertures, n_gals), dtype=TOTALS)
     gal_pos = galaxies["com_pos_baryon"]
 
     for halo in range(n_field_haloes):
@@ -136,13 +136,9 @@ def compute_galaxy_aperture_masses(  # FIXME: aperture masses of galaxies at edg
 
         # I know this is quite ugly but the concatenates here are unavoidable
         segment_lengths = [len(member_idx[ptype]) for ptype in available_ptypes]
-        halo_pos = np.concatenate(
-            [particles[ptype]["pos"][member_idx[ptype]] for ptype in available_ptypes], dtype=DTYPES["pos"]
-        )
-        halo_mass = np.concatenate(
-            [particles[ptype]["mass"][member_idx[ptype]] for ptype in available_ptypes], dtype=DTYPES["mass"]
-        )
-        halo_ptype_codes = np.repeat(np.arange(n_ptypes, dtype=DTYPES["ptype"]), segment_lengths)
+        halo_pos = np.concatenate([particles[ptype]["pos"][member_idx[ptype]] for ptype in available_ptypes])
+        halo_mass = np.concatenate([particles[ptype]["mass"][member_idx[ptype]] for ptype in available_ptypes])
+        halo_ptype_codes = np.repeat(np.arange(n_ptypes, dtype=PTYPE_CODE), segment_lengths)
 
         # hydrogen in gas
         if gas_exists:

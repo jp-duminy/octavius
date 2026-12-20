@@ -26,8 +26,8 @@ import h5py
 import numpy as np
 
 # internal imports
+from .._core.datasets import INDEX
 from .conventions import (
-    DTYPES,
     OctaviusConfig,
 )
 from ..log import get_logger
@@ -129,7 +129,7 @@ def construct_membership_arrays(
             offsets, sorted_local = group_store.csr_membership[ptype]
 
             # sort indices into increasing order so the original snapshot can be indexed hassle-free
-            sorted_indices = indices[ptype][sorted_local].astype(DTYPES["csr_indices"])
+            sorted_indices = indices[ptype][sorted_local].astype(INDEX)
             for g in range(
                 len(offsets) - 1
             ):  # the alternative to a python loop would be memory-unfriendly (this is particle-level)
@@ -139,7 +139,7 @@ def construct_membership_arrays(
 
             result[group_name][ptype] = MembershipArrays(
                 indices=sorted_indices,  # sort so users can fancy-index original snapshot
-                offsets=offsets.astype(DTYPES["csr_offsets"]),
+                offsets=offsets.astype(INDEX),
             )
 
     logger.info("Successfully constructed particle-level membership arrays.")

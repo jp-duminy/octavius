@@ -16,6 +16,7 @@ import numpy as np
 from astropy import units as u
 
 # internal imports
+from .._core import DATASET_REGISTRY
 from .dust_curves import (
     atten_calzetti,
     atten_conroy,
@@ -40,7 +41,6 @@ from .photometry_helpers import (
 from .photometry_tables import read_photometry_table
 from .grain_optics import grain_bin_materials, grain_opacities
 from .photometry_computations import compute_photometric_properties
-from ..data_management import CODE_UNITS
 from ..utils import guarded_divide
 from ..log import get_logger
 
@@ -184,7 +184,7 @@ def run_photometry(simulation_data: SimulationData, config: OctaviusConfig) -> N
 
     if use_dust:
         dust_mass = gas["dust_mass"]
-        dust_metallicity = np.ones(shape=len(gas), dtype=np.float64)
+        dust_metallicity = np.ones_like(dust_mass)
         logger.debug("Using dust from snapshot.")
     else:
         dust_mass = gas["mass"]
@@ -314,7 +314,7 @@ def _prepare_galaxy_quantities(galaxies: GroupStore, Z_sun: float) -> tuple[np.n
     - gal_ssfr: specific ssfr of galaxies in log10(Gyr**-1)
     - gal_Z: sfr-weighted galaxy metallicity in log10(dimensionless)
     """
-    ssfr_to_gyr_inv = (CODE_UNITS["sfr"].unit / CODE_UNITS["mass"].unit).to(u.Gyr**-1)
+    ssfr_to_gyr_inv = (DATASET_REGISTRY["sfr"].unit / DATASET_REGISTRY["mass"].unit).to(u.Gyr**-1)
 
     ssfr_gyr = guarded_divide(
         numerator=(galaxies["sfr"] * ssfr_to_gyr_inv),

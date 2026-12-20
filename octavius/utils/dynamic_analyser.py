@@ -30,6 +30,7 @@ from scipy.spatial import KDTree
 from scipy.sparse import csr_array
 
 # internal imports
+from .._core import DATASET_REGISTRY
 from ..data_management import (
     SimulationData,
     ParticleStore,
@@ -37,7 +38,6 @@ from ..data_management import (
     OctaviusConfig,
     OctaviusConstants,
     build_reader,
-    CODE_UNITS,
 )
 from ..data_management.pipeline_management import load_internals, Internals, PipelineStage, stage_optional_columns
 
@@ -651,10 +651,10 @@ class OctaviusAnalyser:
         values = subset.columns[name]
 
         if to_physical:
-            values *= self._reader.simulation_attributes.scale_factor ** CODE_UNITS[name].a_exponent
+            values *= self._reader.simulation_attributes.scale_factor ** DATASET_REGISTRY[name].a_exponent
 
         if to_units is not None:
-            values *= CODE_UNITS[name].unit.to(u.Unit(to_units))
+            values *= DATASET_REGISTRY[name].unit.to(u.Unit(to_units))
 
         if single_group:
             return values

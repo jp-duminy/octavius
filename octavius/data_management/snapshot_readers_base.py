@@ -35,14 +35,13 @@ from .physics import (
     derive_simulation_attributes,
 )
 from .conventions import (
-    DTYPES,
-    CODE_UNITS,
     ELEMENT_SYMBOLS,
     SimulationAttributes,
     element_fraction_name,
     gadget_unit_conversion_factor,
 )
-
+from .._core import DATASET_REGISTRY
+from .._core.datasets import ID
 from ..log import get_logger
 
 logger = get_logger()
@@ -351,7 +350,7 @@ class SnapshotReader(ABC):
 
         with h5py.File(self.snapshot_path, "r") as f:
             if hdf5_group not in f or hdf5_name not in f[hdf5_group]:
-                return np.empty((0, 3) if dataset in ("pos", "vel") else 0, dtype=DTYPES.get(dataset, np.float64))
+                return np.empty((0, 3) if dataset in ("pos", "vel") else 0, dtype=DATASET_REGISTRY[dataset].dtype)
 
             hdf5_dataset = f[hdf5_group][hdf5_name]
             conversion_factor = self._unit_conversion_factor(dataset=dataset, hdf5_dataset=hdf5_dataset)
@@ -397,13 +396,13 @@ class SnapshotReader(ABC):
                     local_data=filtered_particle_ids, redistribution_map=self.maps[ptype], comm=self.comm
                 )
 
-        return result.astype(DTYPES.get("particle_id", np.int64))
+        return result.astype(ID)
 
     def _convert_units(self, dataset: str, values: np.ndarray, conversion_factor: float) -> np.ndarray:
         """
         Converts units and dtype from raw snapshot to Octavius internal.
         """
-        values = values.astype(DTYPES.get(dataset, np.float64), copy=False)  # cast before conversion for precision
+        values = values.astype(DATASET_REGISTRY[dataset].dtype, copy=False)  # cast before conversion for precision
 
         if dataset == "age":  # age needs cosmology calls so has a unique branch
             return derive_stellar_age(
@@ -650,7 +649,7 @@ class SwiftReader(SnapshotReader):
         if int(np.asarray(hdf5_dataset.attrs.get("Value stored as physical", 0)).ravel()[0]) == 1:
             a_exp = 0.0
 
-        target_units = CODE_UNITS[dataset]
+        target_units = DATASET_REGISTRY[dataset]
         target_cgs_units = (1.0 * target_units.unit).cgs.value
         a_correction = self.simulation_attributes.scale_factor ** (a_exp - target_units.a_exponent)
         h_correction = self.simulation_attributes.h**h_exp  # code units do not carry h
@@ -680,7 +679,7 @@ class SwiftReader(SnapshotReader):
                 chunk_length = chunk.stop - chunk.start
                 raw_halo_ids[offset : offset + chunk_length] = halo_hdf5_dataset[chunk]
 
-            raw_halo_ids = raw_halo_ids.astype(DTYPES.get("HaloID", np.int64), copy=False)
+            raw_halo_ids = raw_halo_ids.astype(ID, copy=False)
 
         sentinel_mask = raw_halo_ids == SWIFT_NO_GROUP  # int32 max value (as for why they do this? I have no idea)
         raw_halo_ids -= 1  # SWIFT is also 1-indexed
@@ -741,7 +740,7 @@ class GadgetReader(SnapshotReader):
                 dataset, self.simulation_attributes.h, self.simulation_attributes.scale_factor
             )
             for dataset in self.dataset_map
-            if dataset in DTYPES
+            if DATASET_REGISTRY[dataset].unit != u.dimensionless_unscaled
         }
         self.derived_columns: dict[str, Callable] = {
             "temperature": self._derive_temperature,

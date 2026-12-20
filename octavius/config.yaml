@@ -4,6 +4,7 @@ snapshot_path:            /path/to/snapshot.hdf5
 output_dir:               /path/to/output_directory
 halo_catalogue_path:      /path/to/catalogue_file  # leave blank if using SNAPSHOT haloes
 compress_catalogue:       true
+precision:                DOUBLE
 
 
 stages:

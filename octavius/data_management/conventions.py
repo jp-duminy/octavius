@@ -50,6 +50,7 @@ VALID_EXT_LAWS = frozenset(
     {"COMPOSITE", "POWER_LAW", "CARDELLI", "CONROY", "CALZETTI", "MIX_CALZ_MW", "SMC", "LMC", "GRAIN_BINS"}
 )
 VALID_KERNELS = frozenset(["CUBIC", "QUINTIC"])
+VALID_FLOATS = frozenset(["SINGLE", "DOUBLE"])
 VALID_DUST_PHASES = frozenset({"UNIFORM", "TWO_PHASE"})
 VALID_VIEW_AXES = frozenset({"X", "Y", "Z"})
 BARYONIC_PTYPES = frozenset({"gas", "star", "bh"})
@@ -127,6 +128,7 @@ class OctaviusConfig:
     halo_id_source: str
     cores_per_rank: int
 
+    precision: str = "DOUBLE"
     n_io_chunks: int = 10
     stages: dict[str, bool] = field(
         default_factory=lambda: {

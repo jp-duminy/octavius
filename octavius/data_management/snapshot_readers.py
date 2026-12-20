@@ -27,7 +27,6 @@ import h5py
 import numpy as np
 
 # internal imports
-from .._core import DATASET_REGISTRY
 from .._core.datasets import ID
 from .parallel_reading import redistribute_data, split_slab
 from .physics import (
@@ -56,7 +55,9 @@ def build_reader(snapshot_path: Path, constants: OctaviusConstants, config: Octa
         )
 
     logger.info(f"Using {sim_type} reader.")
-    reader = reader_class(snapshot_path=snapshot_path, constants=constants, n_io_chunks=config.n_io_chunks)
+    reader = reader_class(
+        snapshot_path=snapshot_path, constants=constants, precision=config.precision, n_io_chunks=config.n_io_chunks
+    )
 
     return reader
 
@@ -131,9 +132,9 @@ class ColibreReader(SwiftReader):
 
     column_indices = {**SwiftReader.column_indices, "species_HI": 1, "species_H2": 7}
 
-    def __init__(self, snapshot_path: Path, constants: OctaviusConstants, n_io_chunks: int) -> None:
+    def __init__(self, snapshot_path: Path, constants: OctaviusConstants, precision: str, n_io_chunks: int) -> None:
 
-        super().__init__(snapshot_path, constants, n_io_chunks)
+        super().__init__(snapshot_path, constants, precision, n_io_chunks)
         self.derived_columns.update(
             {
                 "mass_HI": self._derive_mass_HI,
@@ -220,9 +221,9 @@ class SimbaReader(GadgetReader):
     element_dataset = "Metallicity"
     element_columns = [None, "He", "C", "N", "O", "Ne", "Mg", "Si", "S", "Ca", "Fe"]  # column 0 is total metallicity
 
-    def __init__(self, snapshot_path: Path, constants: OctaviusConstants, n_io_chunks: int) -> None:
+    def __init__(self, snapshot_path: Path, constants: OctaviusConstants, precision: str, n_io_chunks: int) -> None:
 
-        super().__init__(snapshot_path, constants, n_io_chunks)
+        super().__init__(snapshot_path, constants, precision, n_io_chunks)
         self.derived_columns["mass_HI"] = self._derive_mass_HI
         self.derived_columns["mass_H2"] = self._derive_mass_H2
 
@@ -365,9 +366,9 @@ class TNGReader(GadgetReader):
     element_dataset = "GFM_Metals"
     element_columns = ["H", "He", "C", "N", "O", "Ne", "Mg", "Si", "Fe", None]  # last column is all other metals
 
-    def __init__(self, snapshot_path: Path, constants: OctaviusConstants, n_io_chunks: int) -> None:
+    def __init__(self, snapshot_path: Path, constants: OctaviusConstants, precision: str, n_io_chunks: int) -> None:
 
-        super().__init__(snapshot_path, constants, n_io_chunks)
+        super().__init__(snapshot_path, constants, precision, n_io_chunks)
         self.tng_constants = TNGConstants()
         self._hydrogen_cache: tuple[np.ndarray, np.ndarray] | None = None
         self.derived_columns["mass_H2"] = self._derive_mass_H2
@@ -485,11 +486,11 @@ class TNGReader(GadgetReader):
         dm_mass = dm_mass_raw * self.unit_conversions["mass"]
 
         if self.subset_indices is not None:
-            return np.full(shape=len(self.subset_indices), fill_value=dm_mass, dtype=DATASET_REGISTRY["mass"].dtype)
+            return np.full(shape=len(self.subset_indices), fill_value=dm_mass, dtype=self._dataset_dtype("mass"))
 
         slab = self.slabs["dm"]
         slab_length = slab.stop - slab.start
-        dm_masses = np.full(slab_length, dm_mass, dtype=DATASET_REGISTRY["mass"].dtype)
+        dm_masses = np.full(slab_length, dm_mass, dtype=self._dataset_dtype("mass"))
         dm_masses = dm_masses[self.masks["dm"]]
 
         if self.maps is not None:

@@ -66,11 +66,12 @@ class SnapshotReader(ABC):
     element_dataset: str | None = None  # 2D dataset of element mass fractions, one column per element
     element_columns: list[str | None] = []  # element symbol of each column (None where a column is not an element)
 
-    def __init__(self, snapshot_path: Path, constants: OctaviusConstants, n_io_chunks: int) -> None:
+    def __init__(self, snapshot_path: Path, constants: OctaviusConstants, precision: str, n_io_chunks: int) -> None:
 
         self.snapshot_path = snapshot_path
         self.constants = constants
         self.n_io_chunks = n_io_chunks  # set from config
+        self.precision = precision
         self.global_indices: dict[str, np.ndarray] | None = None  # instantiate to None so serial path works
         self.maps: dict[str, np.ndarray] | None = None
         self.subset_indices: np.ndarray | None = None
@@ -161,7 +162,9 @@ class SnapshotReader(ABC):
         logger.debug(f"Loading '{dataset}' for {ptype}.")
 
         if dataset in self.derived_columns:
-            return self.derived_columns[dataset](ptype)  # passes it to a bespoke function
+            return self.derived_columns[dataset](ptype).astype(
+                self._dataset_dtype(dataset), copy=False
+            )  # passes it to a bespoke function
 
         return self._read_raw(ptype, dataset)
 
@@ -342,14 +345,12 @@ class SnapshotReader(ABC):
         Reads a whole dataset (e.g. ``pos``) in internal code units from a particle group that is not mapped to an
         Octavius ptype, such as the low-resolution background particles (PartType2) of zoom simulations. Returns an
         empty array if the group or dataset is not in the snapshot.
-
-        AI-generated: claude-opus-5-5
         """
         hdf5_name = self.dataset_map[dataset]
 
         with h5py.File(self.snapshot_path, "r") as f:
             if hdf5_group not in f or hdf5_name not in f[hdf5_group]:
-                return np.empty((0, 3) if dataset in ("pos", "vel") else 0, dtype=DATASET_REGISTRY[dataset].dtype)
+                return np.empty((0, 3) if dataset in ("pos", "vel") else 0, dtype=self._dataset_dtype(dataset))
 
             hdf5_dataset = f[hdf5_group][hdf5_name]
             conversion_factor = self._unit_conversion_factor(dataset=dataset, hdf5_dataset=hdf5_dataset)
@@ -401,7 +402,7 @@ class SnapshotReader(ABC):
         """
         Converts units and dtype from raw snapshot to Octavius internal.
         """
-        values = values.astype(DATASET_REGISTRY[dataset].dtype, copy=False)  # cast before conversion for precision
+        values = values.astype(self._dataset_dtype(dataset), copy=False)  # cast before conversion for precision
 
         if dataset == "age":  # age needs cosmology calls so has a unique branch
             return derive_stellar_age(
@@ -414,6 +415,15 @@ class SnapshotReader(ABC):
             values *= conversion_factor
 
         return values
+
+    def _dataset_dtype(self, dataset: str) -> type[np.floating]:
+        """
+        Helper to get single/double precision for datasets through the user preference.
+        """
+        if self.precision == "single":
+            return np.float32
+
+        return DATASET_REGISTRY[dataset].dtype
 
     @abstractmethod
     def read_header(self) -> SimulationAttributes:
@@ -569,9 +579,9 @@ class SwiftReader(SnapshotReader):
 
     element_dataset = "ElementMassFractions"  # element_columns are read from the snapshot in read_header()
 
-    def __init__(self, snapshot_path: Path, constants: OctaviusConstants, n_io_chunks: int) -> None:
+    def __init__(self, snapshot_path: Path, constants: OctaviusConstants, precision: str, n_io_chunks: int) -> None:
 
-        super().__init__(snapshot_path, constants, n_io_chunks)
+        super().__init__(snapshot_path, constants, precision, n_io_chunks)
         self.derived_columns: dict[str, Callable] = {"sfr": self._derive_sfr}
 
     def read_header(self) -> SimulationAttributes:
@@ -731,9 +741,9 @@ class GadgetReader(SnapshotReader):
 
     dataset_map_overrides: dict[tuple[str, str], str] = {}
 
-    def __init__(self, snapshot_path: Path, constants: OctaviusConstants, n_io_chunks: int) -> None:
+    def __init__(self, snapshot_path: Path, constants: OctaviusConstants, precision: str, n_io_chunks: int) -> None:
 
-        super().__init__(snapshot_path, constants, n_io_chunks)
+        super().__init__(snapshot_path, constants, precision, n_io_chunks)
         self.unit_conversions = {
             dataset: gadget_unit_conversion_factor(
                 dataset, self.simulation_attributes.h, self.simulation_attributes.scale_factor
@@ -811,7 +821,7 @@ class GadgetReader(SnapshotReader):
         try:
             electron_abundance = self._read_raw(ptype, "electron_abundance")
         except KeyError:
-            electron_abundance = np.ones(shape=len(internal_energy))
+            electron_abundance = np.ones_like(internal_energy)
 
         helium_fraction = self._read_raw(ptype, "helium_fraction")
 

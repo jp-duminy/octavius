@@ -126,10 +126,13 @@ def compute_photometric_properties(
         # optional rotation matrices
         if phot_constants.use_rotation:
             rot = phot_constants.rotation_matrices[gal_idx]
-            star_pos = star_data.pos[star_slice] @ rot.T
-            star_vel_los = (star_data.vel[star_slice] @ rot.T)[:, phot_constants.los_axis]
+            particle_rot = rot.astype(
+                star_data.pos.dtype
+            )  # for configurable dtypes, need to take the particlestore precision otherwise this doesn't compile
+            star_pos = star_data.pos[star_slice] @ particle_rot.T
+            star_vel_los = (star_data.vel[star_slice] @ particle_rot.T)[:, phot_constants.los_axis]
             com_pos = gal_com_pos[gal_idx] @ rot.T
-            gas_pos = gas_data.pos[gas_slice] @ rot.T
+            gas_pos = gas_data.pos[gas_slice] @ particle_rot.T
         else:
             star_pos = star_data.pos[star_slice]
             star_vel_los = star_data.vel[star_slice, phot_constants.los_axis]

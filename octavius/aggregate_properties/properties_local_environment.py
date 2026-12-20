@@ -25,8 +25,6 @@ from ..data_management import build_group_csr
 
 logger = get_logger()
 
-PTYPE_CODES = {"gas": np.int8(0), "star": np.int8(4), "bh": np.int8(5), "dm": np.int8(1)}  # GIZMO number conventions
-
 
 def run_local_environment(simulation_data: SimulationData, config: OctaviusConfig) -> None:
     """

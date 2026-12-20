@@ -253,7 +253,7 @@ def gather_contiguous_block(
     rank = comm.Get_rank() if comm is not None else 0
     n_total = comm.allreduce(len(indices)) if comm is not None else len(indices)
 
-    bounds = (np.arange(n_ranks + 1, dtype=np.int64) * n_total) // n_ranks
+    bounds = (np.arange(n_ranks + 1, dtype=INDEX) * n_total) // n_ranks
     owner_ranks = np.searchsorted(bounds, positions, side="right") - 1
 
     send_order = np.argsort(owner_ranks, stable=True)

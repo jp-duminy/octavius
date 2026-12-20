@@ -513,7 +513,7 @@ def _prepare_two_phase(
     log_cloud_wavelengths = np.linspace(log_wavelengths[0], log_wavelengths[-1], n_cloud_wavelengths)
     interp_idx = np.clip(
         np.searchsorted(log_cloud_wavelengths, log_wavelengths, side="right") - 1, 0, n_cloud_wavelengths - 2
-    ).astype(np.int64)
+    ).astype(INDEX)
     interp_weight = np.clip(
         (log_wavelengths - log_cloud_wavelengths[interp_idx])
         / (log_cloud_wavelengths[interp_idx + 1] - log_cloud_wavelengths[interp_idx]),
@@ -541,7 +541,7 @@ def _prepare_two_phase(
 
     warm_masses = grain_masses.copy()
     warm_masses[cloudy] = warm.astype(grain_masses.dtype)
-    cloud_index = np.full(len(rho), -1, dtype=np.int64)
+    cloud_index = np.full(len(rho), -1, dtype=INDEX)
     cloud_index[cloudy] = np.arange(len(cloudy))
 
     if dust.sum() > 0.0:

@@ -406,7 +406,7 @@ def analyse_snapshot(
             )
             original_halo_ids = all_halo_assignments.original_field_ids
         halo_to_rank_length = len(halo_to_rank)
-        assert halo_to_rank.dtype == np.int64, (
+        assert halo_to_rank.dtype == INDEX, (  # (64-bit)
             "Bcast is receiving wrong dtype (bit corruption)."
         )  # broadcasting is done on assumption it deals with 64-bit data
 

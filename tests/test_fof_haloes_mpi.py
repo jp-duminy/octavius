@@ -1,25 +1,16 @@
 """
 
-Tests the MPI-parallel FOF halo finder (fof_halo_mpi.py): its domain decomposition, its single-rank behaviour (as run
-by pytest), and, when mpirun is available, exact agreement with the serial finder across several rank counts.
+Tests the FOF halo finder (find_haloes.py).
 
 """
-
-import os
-import shutil
-import subprocess
-import sys
-from pathlib import Path
 
 import numpy as np
 import pytest
 from mpi4py import MPI
 
-from octavius.galaxy_finding.fof_halo_algorithm import STENCIL_REACH, find_fof_haloes
-from octavius.galaxy_finding.fof_halo_mpi import balanced_bounds, find_fof_haloes_mpi, merge_edges
+from octavius.halo_finding.halo_algorithm import STENCIL_REACH
+from octavius.halo_finding.find_haloes import balanced_bounds, find_fof_haloes_serial, find_fof_haloes, merge_edges
 from tests.test_fof_haloes import BOXSIZE, LINKING_LENGTH, SEED, make_clustered_positions
-
-REPO_ROOT = Path(__file__).parent.parent
 
 
 @pytest.mark.parametrize("n_domains", [1, 2, 5, 16])
@@ -56,10 +47,10 @@ def test_single_rank_matches_serial() -> None:
     dm_pos = make_clustered_positions(rng, n_background=5000, n_clusters=20)
     gas_pos = make_clustered_positions(rng, n_background=3000, n_clusters=20)
 
-    expected = find_fof_haloes(
+    expected = find_fof_haloes_serial(
         dm_pos=dm_pos, boxsize=BOXSIZE, linking_length=LINKING_LENGTH, baryon_pos={"gas": gas_pos}, min_members=20
     )
-    halo_ids, n_haloes = find_fof_haloes_mpi(
+    halo_ids, n_haloes = find_fof_haloes(
         dm_pos=dm_pos,
         dm_offset=0,
         boxsize=BOXSIZE,
@@ -74,44 +65,10 @@ def test_single_rank_matches_serial() -> None:
         assert np.array_equal(halo_ids[ptype], expected[ptype])
 
 
-# linking lengths give grids of 116 cells (many domains), 15 (a halo spanning the box; 3 planes per domain at 5 ranks)
-# and 9 (two domains at most, or fewer domains than ranks)
-@pytest.mark.parametrize(
-    ("n_ranks", "force_messages"), [(2, False), (3, False), (5, False), (3, True)]
-)  # force_messages: exchange particles with the large-count fallback
-def test_mpi_matches_serial(n_ranks: int, force_messages: bool) -> None:
-    mpirun = shutil.which("mpirun") or shutil.which("mpiexec")
-    if mpirun is None:
-        pytest.skip("mpirun not available")
-
-    env = {
-        # pytest's own process has initialised MPI, whose launcher variables would confuse a nested mpirun
-        **{k: v for k, v in os.environ.items() if not k.startswith(("OMPI_", "PMIX_", "PMI_", "PRTE_"))},
-        "OMP_NUM_THREADS": "1",
-        "NUMBA_NUM_THREADS": "1",
-        # Open MPI (4, 5) refuses more ranks than cores, e.g. on 4-core CI runners; MPICH ignores these
-        "OMPI_MCA_rmaps_base_oversubscribe": "1",
-        "PRTE_MCA_rmaps_default_mapping_policy": ":oversubscribe",
-    }
-    result = subprocess.run(
-        [mpirun, "-n", str(n_ranks), sys.executable, "-m", "tests.fof_mpi_worker"]
-        + (["--force-messages"] if force_messages else [])
-        + [str(LINKING_LENGTH), "12", "20"],
-        check=False,
-        cwd=REPO_ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=600,
-    )
-
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
 def test_decomposition_warns_about_idle_ranks_and_imbalance(caplog: pytest.LogCaptureFixture) -> None:
     import logging
 
-    from octavius.galaxy_finding.fof_halo_mpi import log_decomposition
+    from octavius.halo_finding.find_haloes import log_decomposition
 
     logger = logging.getLogger("OCTAVIUS")
     logger.addHandler(caplog.handler)

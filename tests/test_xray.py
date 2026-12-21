@@ -61,7 +61,7 @@ def test_get_xray_gas(mock_catalogue: h5py.File) -> None:
     gas = analyser.get_xray_gas(halo_index=0, radius_factor=5.0)
 
     # count the gas within the sphere by brute force over the whole snapshot (comoving code units)
-    all_positions = reader.read_full_dataset(ptype="gas", dataset="pos")
+    all_positions = reader.read_dataset("gas", "pos", selection=slice(None))
     offsets = all_positions - gas.centre / scale_factor
     offsets -= boxsize * np.round(offsets / boxsize)
     distances = np.sqrt(np.sum(offsets**2, axis=1))

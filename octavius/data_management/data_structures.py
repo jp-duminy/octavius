@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .pipeline_management import Internals
     from ..external_halo_sources import HaloAssignments, SubhaloInformation
-    from .snapshot_readers import SnapshotReader
+    from ..snapshot_io import SnapshotReader
 
 # default libraries
 from dataclasses import dataclass
@@ -29,7 +29,8 @@ from dataclasses import dataclass
 import numpy as np
 
 # internal imports
-from .conventions import DTYPES, SimulationAttributes, OctaviusConstants
+from .._core.datasets import INDEX, ID
+from .conventions import SimulationAttributes, OctaviusConstants
 from .csr import (
     build_group_csr,
     propagate_membership_csr,
@@ -134,8 +135,8 @@ class GroupStore:
         if self.n_groups == 0:
             logger.debug(f"Empty GroupStore for {group_key}")
 
-        self.id_to_idx = np.full(shape=max_id + 1, fill_value=-1, dtype=DTYPES["particle_id"])
-        self.id_to_idx[group_ids] = np.arange(self.n_groups, dtype=DTYPES["csr_offsets"])
+        self.id_to_idx = np.full(shape=max_id + 1, fill_value=-1, dtype=INDEX)
+        self.id_to_idx[group_ids] = np.arange(self.n_groups, dtype=INDEX)
 
         if original_ids is not None:
             self.columns["original_id"] = original_ids
@@ -182,7 +183,7 @@ class GroupStore:
         """
         Returns the corresponding index array from the group ID array (vectorised).
         """
-        id_to_idx = np.full(len(group_id), -1, dtype=DTYPES["csr_offsets"])
+        id_to_idx = np.full(len(group_id), -1, dtype=INDEX)
         valid = (group_id >= 0) & (group_id < len(self.id_to_idx))
         id_to_idx[valid] = self.id_to_idx[
             group_id[valid]
@@ -244,10 +245,10 @@ def build_halo_store(
     if subhalo_info is not None:
         n_subhaloes = len(subhalo_info.depth)
 
-        field_to_row = np.full(shape=(unique_hids.max() + 1), fill_value=-1, dtype=np.int64)
+        field_to_row = np.full(shape=(unique_hids.max() + 1), fill_value=-1, dtype=INDEX)
         field_to_row[unique_hids] = np.arange(n_haloes)
 
-        combined_ids = np.concatenate([unique_hids, subhalo_info.global_index], dtype=np.int64)
+        combined_ids = np.concatenate([unique_hids, subhalo_info.global_index], dtype=ID)
         store = GroupStore(group_ids=combined_ids, group_key=halo_key, kind=group_kind)
 
         for ptype in particles:
@@ -260,7 +261,7 @@ def build_halo_store(
             offsets, sorted_indices = build_group_csr(group_idx=group_idx, n_groups=store.n_groups)
             store.csr_membership[ptype] = (offsets, sorted_indices)
 
-        parent_rows = np.full(n_haloes + n_subhaloes, -1, dtype=np.int64)
+        parent_rows = np.full(n_haloes + n_subhaloes, -1, dtype=INDEX)
         depth_1_mask = subhalo_info.depth == 1
         deeper_mask = subhalo_info.depth > 1
         parent_rows[n_haloes:][depth_1_mask] = field_to_row[subhalo_info.host_field_ids[depth_1_mask]]
@@ -277,7 +278,7 @@ def build_halo_store(
             store.csr_membership[ptype] = (inclusive_offsets, inclusive_sorted)
 
         store["parent_halo_index"] = parent_rows
-        store["depth"] = np.concatenate([np.zeros(n_haloes, dtype=np.int64), subhalo_info.depth])
+        store["depth"] = np.concatenate([np.zeros(n_haloes, dtype=INDEX), subhalo_info.depth])
 
     else:
         store = GroupStore(group_ids=unique_hids, group_key=halo_key, kind=group_kind)
@@ -288,20 +289,20 @@ def build_halo_store(
             store.csr_membership[ptype] = (offsets, sorted_indices)
 
         store["parent_halo_index"] = np.full(
-            n_haloes, -1, dtype=np.int64
+            n_haloes, -1, dtype=INDEX
         )  # NOTE: I know this is inefficient but otherwise tests break (catalogue inconsistency)
-        store["depth"] = np.zeros(n_haloes, dtype=np.int64)
+        store["depth"] = np.zeros(n_haloes, dtype=INDEX)
 
     field_originals = (
         original_halo_ids[unique_hids]
         if original_halo_ids is not None
-        else np.full(shape=n_haloes, fill_value=-1, dtype=np.int64)
+        else np.full(shape=n_haloes, fill_value=-1, dtype=ID)
     )
     if subhalo_info is not None:
         sub_originals = (
             subhalo_info.original_sub_ids
             if subhalo_info.original_sub_ids is not None
-            else np.full(shape=n_subhaloes, fill_value=-1, dtype=np.int64)
+            else np.full(shape=n_subhaloes, fill_value=-1, dtype=ID)
         )
         store["original_ids"] = np.concatenate([field_originals, sub_originals])
     else:

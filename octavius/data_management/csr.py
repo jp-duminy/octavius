@@ -16,6 +16,8 @@ This file contains the utility functions for working with our membership format.
 import numpy as np
 from numba import njit
 
+from .._core.datasets import INDEX
+
 
 def build_group_csr(group_idx: np.ndarray, n_groups: int) -> tuple[np.ndarray, np.ndarray]:
     """
@@ -26,7 +28,7 @@ def build_group_csr(group_idx: np.ndarray, n_groups: int) -> tuple[np.ndarray, n
     in_group = group_idx >= 0
     masked_idx = group_idx[in_group]
     counts = np.bincount(masked_idx, minlength=n_groups)  # doesn't accept negative integers
-    offsets = np.empty(n_groups + 1, dtype=np.int64)
+    offsets = np.empty(n_groups + 1, dtype=INDEX)
     offsets[0] = 0
     offsets[1:] = np.cumsum(counts)
 
@@ -48,12 +50,12 @@ def propagate_membership_csr(
     """
     Uses the parent information to propagate membership from a subhalo into its parent, for inclusive properties. Returns a tuple of (inclusive_offsets, inclusive_sorted_indices) which allows a parent subhalo to access its entire membership.
     """
-    inclusive_counts = np.empty(n_groups, dtype=np.int64)
+    inclusive_counts = np.empty(n_groups, dtype=INDEX)  # keep 64-bit for the cumsum below
     for g in range(n_groups):
         inclusive_counts[g] = offsets[g + 1] - offsets[g]
 
     # the loops which follow assume parents appear before their children, so ensure this is the case
-    depth = np.zeros(n_groups, dtype=np.int64)
+    depth = np.zeros(n_groups, dtype=INDEX)
     for g in range(n_groups):  # simple loop to recompute depth (easier than passing it)
         current = g
         d = 0
@@ -68,7 +70,7 @@ def propagate_membership_csr(
         if parent_ids[g] >= 0:
             inclusive_counts[parent_ids[g]] += inclusive_counts[g]
 
-    inclusive_offsets = np.empty(n_groups + 1, dtype=np.int64)
+    inclusive_offsets = np.empty(n_groups + 1, dtype=INDEX)
     inclusive_offsets[0] = 0
     inclusive_offsets[1:] = np.cumsum(inclusive_counts)
 

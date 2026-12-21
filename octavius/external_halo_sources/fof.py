@@ -9,7 +9,7 @@ the snapshot itself, so no external catalogue is required.
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from ..data_management import SnapshotReader
+    from ..snapshot_io import SnapshotReader
     from mpi4py.MPI import Comm
 
 # default libraries
@@ -21,11 +21,11 @@ import numpy as np
 
 # internal imports
 from .halo_data_structures import HaloSource, HaloAssignments, SubhaloInformation, distribute_ids
-from ..galaxy_finding.fof_halo_algorithm import find_fof_haloes
-from ..data_management.snapshot_readers_base import HALO_ID_PROVENANCE
-from ..galaxy_finding.fof_halo_mpi import find_fof_haloes_mpi
+from ..halo_finding import find_fof_haloes, find_fof_haloes_serial
+from ..snapshot_io.snapshot_readers_base import HALO_ID_PROVENANCE
 from ..log import get_logger
 from ..version import __version__
+from .._core.datasets import ID
 
 logger = get_logger()
 
@@ -63,12 +63,12 @@ class FOFHaloSource(HaloSource):
         attached = self._start(ptypes)
 
         t_start = perf_counter()
-        dm_pos = self.reader.read_full_dataset(ptype="dm", dataset="pos")
+        dm_pos = self.reader.read_dataset(ptype="dm", dataset="pos", selection=slice(None))
         t_read_dm = perf_counter() - t_start
 
         baryon_pos = _LazyPositions(reader=self.reader, ptypes=attached)
         timings: dict[str, float] = {}
-        halo_ids = find_fof_haloes(
+        halo_ids = find_fof_haloes_serial(
             dm_pos=dm_pos,
             boxsize=self.reader.simulation_attributes.boxsize,
             b=self.b,
@@ -99,12 +99,12 @@ class FOFHaloSource(HaloSource):
         attached = self._start(ptypes)
 
         t_start = perf_counter()
-        dm_pos = self.reader.read_full_dataset(ptype="dm", dataset="pos", slab=slabs["dm"])
+        dm_pos = self.reader.read_dataset(ptype="dm", dataset="pos", selection=slabs["dm"])
         t_read_dm = perf_counter() - t_start
 
         baryon_pos = _LazyPositions(reader=self.reader, ptypes=attached, slabs=slabs)
         timings: dict[str, float] = {}
-        halo_ids, n_haloes = find_fof_haloes_mpi(
+        halo_ids, n_haloes = find_fof_haloes(
             dm_pos=dm_pos,
             dm_offset=slabs["dm"].start,
             boxsize=self.reader.simulation_attributes.boxsize,
@@ -169,7 +169,7 @@ class FOFHaloSource(HaloSource):
             if ptype != "dm" and ptype not in attached:
                 logger.info(f"FOF: {ptype} not in halo_attach_ptypes, so given no halo.")
                 n = self.reader.particle_counts[ptype] if slabs is None else slabs[ptype].stop - slabs[ptype].start
-                halo_ids[ptype] = np.full(n, -1, dtype=np.int64)
+                halo_ids[ptype] = np.full(n, -1, dtype=ID)
 
         # baryon positions are read lazily during attachment, so separate out the read time
         timings["attaching baryons"] -= baryon_pos.read_time
@@ -248,8 +248,8 @@ class _LazyPositions(Mapping):
 
     def __getitem__(self, ptype: str) -> np.ndarray:
         t0 = perf_counter()
-        slab = None if self.slabs is None else self.slabs[ptype]
-        pos = self.reader.read_full_dataset(ptype=ptype, dataset="pos", slab=slab)
+        slab = slice(None) if self.slabs is None else self.slabs[ptype]
+        pos = self.reader.read_dataset(ptype=ptype, dataset="pos", selection=slab)
         self.read_time += perf_counter() - t0
         return pos
 

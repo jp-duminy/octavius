@@ -7,26 +7,27 @@ connected components), including haloes straddling the periodic boundary and sla
 
 import logging
 from pathlib import Path
+from collections.abc import Iterator
 
 import h5py
 import numpy as np
 import pytest
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
-from scipy.spatial import cKDTree
+from scipy.spatial import KDTree
 
 from octavius.data_management import OctaviusConstants
 from octavius.data_management.conventions import OctaviusConfig
-from octavius.data_management.snapshot_readers import build_reader
+from octavius.snapshot_io import build_reader
 from octavius.external_halo_sources.halo_data_structures import SnapshotHaloSource, build_halo_source
-from octavius.galaxy_finding.fof_halo_algorithm import find_fof_haloes
+from octavius.halo_finding.find_haloes import find_fof_haloes_serial
 from octavius.run_octavius import analyse_snapshot
 from octavius.utils.generate_snapshots import generate_simba_snapshot, generate_swift_snapshot
 from tests.validation.output_validation import validate_group_counts, validate_halo_membership
 
 CONFIG_PATH = Path(__file__).parent.parent / "octavius" / "config.yaml"
 
-SEED = 8812391
+SEED = 2317434
 BOXSIZE = 100.0
 LINKING_LENGTH = 1.5
 
@@ -48,7 +49,7 @@ def reference_groups(pos: np.ndarray, min_members: int) -> np.ndarray:
     """
     Brute-force FOF; returns component labels with groups below min_members set to -1 (labels arbitrary).
     """
-    pairs = cKDTree(pos, boxsize=BOXSIZE).query_pairs(r=LINKING_LENGTH, output_type="ndarray")
+    pairs = KDTree(pos, boxsize=BOXSIZE).query_pairs(r=LINKING_LENGTH, output_type="ndarray")
     graph = coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(len(pos), len(pos)))
     _, labels = connected_components(graph, directed=False)
     sizes = np.bincount(labels)
@@ -73,7 +74,7 @@ def test_fof_matches_brute_force(n_slabs: int | None, min_members: int) -> None:
     rng = np.random.default_rng(SEED)
     pos = make_clustered_positions(rng, n_background=20000, n_clusters=40)
 
-    halo_ids = find_fof_haloes(
+    halo_ids = find_fof_haloes_serial(
         dm_pos=pos, boxsize=BOXSIZE, linking_length=LINKING_LENGTH, min_members=min_members, n_slabs=n_slabs
     )["dm"]
 
@@ -84,7 +85,7 @@ def test_halo_ids_ordered_by_size() -> None:
     rng = np.random.default_rng(SEED)
     pos = make_clustered_positions(rng, n_background=5000, n_clusters=20)
 
-    halo_ids = find_fof_haloes(dm_pos=pos, boxsize=BOXSIZE, linking_length=LINKING_LENGTH, min_members=20)["dm"]
+    halo_ids = find_fof_haloes_serial(dm_pos=pos, boxsize=BOXSIZE, linking_length=LINKING_LENGTH, min_members=20)["dm"]
     sizes = np.bincount(halo_ids[halo_ids >= 0])
 
     assert sizes.min() >= 20
@@ -96,13 +97,11 @@ def test_baryons_attach_to_nearest_dm() -> None:
     dm_pos = make_clustered_positions(rng, n_background=5000, n_clusters=20)
     gas_pos = make_clustered_positions(rng, n_background=3000, n_clusters=20) - 0.3  # some fall below 0: wrapped
 
-    halo_ids = find_fof_haloes(
+    halo_ids = find_fof_haloes_serial(
         dm_pos=dm_pos, boxsize=BOXSIZE, linking_length=LINKING_LENGTH, baryon_pos={"gas": gas_pos}, min_members=20
     )
 
-    dist, nearest = cKDTree(dm_pos, boxsize=BOXSIZE).query(
-        np.mod(gas_pos, BOXSIZE), distance_upper_bound=LINKING_LENGTH
-    )
+    dist, nearest = KDTree(dm_pos, boxsize=BOXSIZE).query(np.mod(gas_pos, BOXSIZE), distance_upper_bound=LINKING_LENGTH)
     expected = np.full(len(gas_pos), -1, dtype=np.int64)
     found = np.isfinite(dist)
     expected[found] = halo_ids["dm"][nearest[found]]
@@ -112,7 +111,7 @@ def test_baryons_attach_to_nearest_dm() -> None:
 
 def test_rejects_oversized_linking_length() -> None:
     with pytest.raises(ValueError):
-        find_fof_haloes(dm_pos=np.zeros((10, 3)), boxsize=BOXSIZE, linking_length=BOXSIZE / 2)
+        find_fof_haloes_serial(dm_pos=np.zeros((10, 3)), boxsize=BOXSIZE, linking_length=BOXSIZE / 2)
 
 
 @pytest.mark.parametrize("sim_type", ["SIMBA", "SWIFT-KIARA"])
@@ -360,7 +359,7 @@ def test_pipeline_reuses_written_halo_ids(without_mpi: bool, tmp_path: Path, mon
 
 
 @pytest.fixture
-def octavius_warnings(caplog: pytest.LogCaptureFixture) -> pytest.LogCaptureFixture:
+def octavius_warnings(caplog: pytest.LogCaptureFixture) -> Iterator[pytest.LogCaptureFixture]:
     """
     The OCTAVIUS logger does not propagate, so attach caplog's handler to it directly.
     """
@@ -407,7 +406,9 @@ def test_stored_small_haloes_allow_lower_threshold_later(tmp_path: Path) -> None
     with h5py.File(snapshot_path, "r+") as f:
         pos = f["PartType1/Coordinates"]
         boxsize = f["Header"].attrs["BoxSize"]
-        isolated = np.flatnonzero(find_fof_haloes(dm_pos=pos[...], boxsize=boxsize, b=0.6, min_members=2)["dm"] == -1)
+        isolated = np.flatnonzero(
+            find_fof_haloes_serial(dm_pos=pos[...], boxsize=boxsize, b=0.6, min_members=2)["dm"] == -1
+        )
         pos[isolated[1]] = pos[isolated[0]] + 1e-3
 
     n_haloes = []

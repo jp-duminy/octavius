@@ -1,7 +1,7 @@
 (adding-a-new-snapshot-reader)=
 # Add a New Simulation
 
-If you want Octavius to support a new type of simulation, adding this is simple. You will need to implement a `SnapshotReader` class in the `data_structures/snapshot_readers.py` file. The idea is these classes contain all the snapshot-specific terminology and parse it into the agnostic codebase language. This process should be relatively straightforward, as you can use the existing readers as a template; it is more tedious than complex. You may wish to consult the [parallelism documentation](../features/parallelism.md) to understand how the read-in works.
+If you want Octavius to support a new type of simulation, adding this is simple. You will need to implement a `SnapshotReader` class in the `snapshot_io/snapshot_readers_base.py` file. The idea is these classes contain all the snapshot-specific terminology and parse it into the agnostic codebase language. This process should be relatively straightforward, as you can use the existing readers as a template; it is more tedious than complex. You may wish to consult the [parallelism documentation](../features/parallelism.md) to understand how the read-in works.
 
 Let's work through a reader which reads the esoteric Gilgamesh snapshots.
 
@@ -28,9 +28,9 @@ class GilgameshReader(SnapshotReader):  # inherit SnapshotReader
         "particle_id": "PID",
     }
 
-    def __init__(self, snapshot_path: Path, constants: OctaviusConstants, n_io_chunks: int):
+    def __init__(self, snapshot_path: Path, constants: OctaviusConstants, precision: str, n_io_chunks: int):
 
-        super().__init__(snapshot_path=snapshot_path, constants=constants, n_io_chunks)
+        super().__init__(snapshot_path=snapshot_path, constants=constants, precision, n_io_chunks)
         ...  # add any simulation-specific init needs
 ```
 
@@ -51,7 +51,7 @@ def read_header(self) -> SimulationAttributes:
     ...
 
 @abstractmethod
-def _unit_conversion_factor(self, dataset: str, hdf5_dataset: h5py.Dataset) -> float:
+def _unit_conversion_factor(self, dataset: str, hdf5_group: str, hdf5_name: str) -> float:
     """
     Snapshot-specific unit conversion factors.
     """
@@ -73,7 +73,7 @@ def read_halo_ids(self, ptype: str, slab: slice = slice(None)) -> np.ndarray:
 
 The inherited methods will handle MPI parallelism for you, as will the pipeline. This logic is in `data_management/parallel_reading.py`. 
 
-Simulation-specific formats are abstract and as such it is not possible to provide a unified guide. It is easiest to refer to the existing code to see the various overrides and quirks in the implemented subclasses. Please refer to `CODE_UNITS` and `DTYPES` in `data_management/conventions.py` for information on how to parse the datasets. If your simulation format does not fit the existing generics, please [open an issue](https://github.com/jp-duminy/octavius/issues).
+Simulation-specific formats are abstract and as such it is not possible to provide a unified guide. It is easiest to refer to the existing code to see the various overrides and quirks in the implemented subclasses. Please refer to `DATASET_REGISTRY` in `_core/datasets.py` for information on how to parse the datasets. If your simulation format does not fit the existing generics, please [open an issue](https://github.com/jp-duminy/octavius/issues).
 
 Finally, all we need to do is update the existing `build_reader()` method to return our new reader. At the bottom of `snapshot_readers.py`, you will find a dictionary to map the configuration file entry to your reader, where you should make a new entry.
 

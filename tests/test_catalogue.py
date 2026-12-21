@@ -18,6 +18,7 @@ from tests.validation.output_validation import (
     validate_mass_budget,
 )
 from octavius import load_catalogue, build_analyser, OctaviusConfig
+from octavius._core.datasets import TOTALS
 
 CONFIG_PATH = Path(__file__).parent.parent / "octavius" / "config.yaml"
 
@@ -138,14 +139,14 @@ def test_get_particle_data(mock_catalogue: h5py.File) -> None:
 
     # one galaxy: compare against reading the whole snapshot dataset and indexing it ourselves
     star_mass = analyser.get_particle_data(name="mass", ptype="star", group_index=0)
-    all_star_mass = analyser._reader.read_full_dataset(ptype="star", dataset="mass")
+    all_star_mass = analyser._reader.read_dataset("star", "mass", selection=slice(None))
     snapshot_indices = cat.galaxies.get_particle_indices(ptype="star", group_index=0)
     np.testing.assert_allclose(star_mass, all_star_mass[snapshot_indices])
 
     # the summed particle masses should match the catalogue stellar mass
     catalogue_star_mass = cat.galaxies.get_dataset("mass_star", to_units="Msun", to_physical=True)
     star_mass_kg = analyser.get_particle_data(name="mass", ptype="star", group_index=0, to_units="kg")
-    np.testing.assert_allclose(star_mass_kg.sum(), catalogue_star_mass[0] * 1.98841e30, rtol=1e-4)
+    np.testing.assert_allclose(star_mass_kg.sum(dtype=TOTALS), catalogue_star_mass[0] * 1.98841e30, rtol=1e-4)
 
     # several groups, including a repeated one (groups can share particles)
     values, offsets = analyser.get_particle_data(name="mass", ptype="star", group_index=[0, 0])

@@ -9,7 +9,7 @@ by moxha (with yt, pyXSIM and SOXS), which is only imported when they are reques
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ..data_management import SnapshotReader
+    from ..snapshot_io import SnapshotReader
 
 # default libraries
 from dataclasses import dataclass
@@ -19,10 +19,11 @@ import numpy as np
 from numba import njit, prange
 
 # internal imports
-from ..data_management import CODE_UNITS
-from ..data_management.conventions import element_fraction_name
+from .._core import DATASET_REGISTRY
+from .._core.elements import element_fraction_name
 from ..data_management.parallel_reading import split_slab
-from ..utils.helpers import unwrap_positions
+from ..snapshot_io.dataset_selections import IndexSelection
+from .._core.pbcs import unwrap_positions
 from ..log import get_logger
 
 logger = get_logger()
@@ -110,7 +111,7 @@ def find_particles_within_radius(reader: SnapshotReader, ptype: str, centre: np.
 
     found = []
     for slab in split_slab(slice(0, n_particles), n_slabs):
-        positions = reader.read_full_dataset(ptype=ptype, dataset="pos", slab=slab)
+        positions = reader.read_dataset(ptype=ptype, dataset="pos", selection=slab)
         within = _flag_within_radius(positions=positions, centre=centre, radius=radius, boxsize=boxsize)
         found.append(slab.start + np.flatnonzero(within))
 
@@ -126,7 +127,7 @@ def readable_xray_columns(reader: SnapshotReader) -> list[str]:
     optional = OPTIONAL_XRAY_GAS_COLUMNS + [element_fraction_name(symbol) for symbol in reader.available_elements]
 
     # check the reader's maps first, since has_dataset warns about quantities that the reader does not define at all
-    defined = [name for name in optional if name in reader.dataset_map or name in reader.derived_columns]
+    defined = [name for name in optional if name in reader.dataset_map or ("gas", name) in reader.derived_columns]
 
     return XRAY_GAS_COLUMNS + [name for name in defined if reader.has_dataset(ptype="gas", dataset=name)]
 
@@ -142,12 +143,11 @@ def read_physical_columns(
     """
     scale_factor = reader.simulation_attributes.scale_factor
 
-    data = reader.read_requested_columns(ptype=ptype, datasets=columns, sorted_snapshot_indices=snapshot_indices)
-    reader.subset_indices = None  # do not leave the reader restricted to these particles
+    data = reader.read_datasets(ptype=ptype, datasets=columns, selection=IndexSelection(snapshot_indices))
 
     unwrap_positions(positions=data["pos"], centre=centre, boxsize=reader.simulation_attributes.boxsize)
 
     for name in columns:
-        data[name] *= scale_factor ** CODE_UNITS[name].a_exponent  # comoving to physical
+        data[name] *= scale_factor ** DATASET_REGISTRY[name].a_exponent  # comoving to physical
 
     return data

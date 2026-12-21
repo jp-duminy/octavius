@@ -242,8 +242,6 @@ class SimbaReader(GadgetReader):
             halo_hdf5_dataset = f[hdf5_group][halo_id_name]
             raw_halo_ids = read_rows(halo_hdf5_dataset, slab, self.n_io_chunks, dtype=ID)
 
-            raw_halo_ids = raw_halo_ids.astype(ID, copy=False)  # change dtype here otherwise you get int overflow
-
         raw_halo_ids -= 1  # shift IDs left to compensate with Octavius sentinel
 
         return raw_halo_ids

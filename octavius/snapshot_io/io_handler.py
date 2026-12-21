@@ -32,7 +32,7 @@ def read_rows(
     target_dtype = hdf5_dataset.dtype if dtype is None else dtype
     values = np.empty((n_rows,) + col_shape, dtype=target_dtype)  # malloc here, fill in loop
 
-    # np.s_ is a poorly-named but useful helper for making slices
+    # np.s_ is a poorly-named but useful helper for making slices (required for h5py read_direct())
     destination = values if column is None else values.reshape(-1, 1)  # make 2D for column-specified datasets
     for chunk in split_slab(rows, n_io_chunks):
         local_rows = np.s_[chunk.start - rows.start : chunk.stop - rows.start]

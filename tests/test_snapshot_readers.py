@@ -70,8 +70,11 @@ def test_derived_columns_are_per_reader(tmp_path: Path) -> None:
     simba = make_reader(simba_path, "SIMBA")
     swift = make_reader(swift_path, "SWIFT-KIARA")
 
-    assert "sfr" in swift.derived_columns and "sfr" not in simba.derived_columns
-    assert "mass_HI" in simba.derived_columns and "mass_HI" not in swift.derived_columns  # KIARA stores HI masses
+    assert ("gas", "sfr") in swift.derived_columns and "sfr" not in simba.derived_columns
+    assert (
+        "gas",
+        "mass_HI",
+    ) in simba.derived_columns and "mass_HI" not in swift.derived_columns  # KIARA stores HI masses
 
 
 def test_element_fractions(tmp_path: Path) -> None:

@@ -913,7 +913,7 @@ class OctaviusAnalyser:
         optional = [
             name
             for name in OPTIONAL_SZ_GAS_COLUMNS
-            if name in self._reader.dataset_map or name in self._reader.derived_columns
+            if name in self._reader.dataset_map or ("gas", name) in self._reader.derived_columns
         ]
         gas_columns = SZ_GAS_COLUMNS + [
             name for name in optional if self._reader.has_dataset(ptype="gas", dataset=name)

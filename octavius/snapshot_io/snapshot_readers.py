@@ -137,9 +137,9 @@ class ColibreReader(SwiftReader):
         super().__init__(snapshot_path, constants, precision, n_io_chunks)
         self.derived_columns.update(
             {
-                "mass_HI": self._derive_mass_HI,
-                "mass_H2": self._derive_mass_H2,
-                "dust_mass": self._derive_dust_mass,
+                ("gas", "mass_HI"): self._derive_mass_HI,
+                ("gas", "mass_H2"): self._derive_mass_H2,
+                ("gas", "dust_mass"): self._derive_dust_mass,
             }
         )
 
@@ -224,8 +224,8 @@ class SimbaReader(GadgetReader):
     def __init__(self, snapshot_path: Path, constants: OctaviusConstants, precision: str, n_io_chunks: int) -> None:
 
         super().__init__(snapshot_path, constants, precision, n_io_chunks)
-        self.derived_columns["mass_HI"] = self._derive_mass_HI
-        self.derived_columns["mass_H2"] = self._derive_mass_H2
+        self.derived_columns["gas", "mass_HI"] = self._derive_mass_HI
+        self.derived_columns["gas", "mass_H2"] = self._derive_mass_H2
 
     def read_halo_ids(self, ptype: str, slab: slice = slice(None)) -> np.ndarray:
         """
@@ -360,26 +360,9 @@ class TNGReader(GadgetReader):
         super().__init__(snapshot_path, constants, precision, n_io_chunks)
         self.tng_constants = TNGConstants()
         self._hydrogen_cache: tuple[np.ndarray, np.ndarray] | None = None
-        self.derived_columns["mass_H2"] = self._derive_mass_H2
-        self.derived_columns["mass_HI"] = self._derive_mass_HI
-
-    def read_dataset(self, ptype: str, dataset: str, selection: Selection | None = None) -> np.ndarray:
-        """
-        Overrides read_dataset() for DM masses.
-        """
-        if ptype == "dm" and dataset == "mass":
-            selection = self.selection if selection is None else selection
-            return selection.finalise(ptype, self._derive_dm_mass(ptype, selection))
-
-        return super().read_dataset(ptype, dataset, selection)
-
-    def has_dataset(self, ptype: str, dataset: str) -> bool:
-        """
-        Overrides has_dataset() for DM masses.
-        """
-        if ptype == "dm" and dataset == "mass":
-            return True
-        return super().has_dataset(ptype, dataset)
+        self.derived_columns["gas", "mass_H2"] = self._derive_mass_H2
+        self.derived_columns["gas", "mass_HI"] = self._derive_mass_HI
+        self.derived_columns["dm", "mass"] = self._derive_dm_mass
 
     def read_halo_ids(self, ptype: str, slab: slice = slice(None)) -> np.ndarray:
         """
@@ -464,7 +447,7 @@ class TNGReader(GadgetReader):
         """
         return self._compute_hydrogen_masses(ptype=ptype, selection=selection)[1]
 
-    def _derive_dm_mass(self, ptype: str, selection: Selection | None = None) -> np.ndarray:
+    def _derive_dm_mass(self, ptype: str, selection: Selection) -> np.ndarray:
         """
         Derives the DM mass from header mass table.
         """

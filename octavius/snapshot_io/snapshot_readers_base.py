@@ -66,7 +66,7 @@ class SnapshotReader(ABC):
     column_indices: dict[str, int] = NotImplemented  # 2D arrays which need indexing
     id_map: dict[str, str] = NotImplemented  # for halo IDs and particle IDs
     particle_counts: dict[str, int] = NotImplemented
-    derived_columns: dict[str, Callable] = {}
+    derived_columns: dict[tuple[str, str], Callable] = {}
     element_dataset: str | None = None  # 2D dataset of element mass fractions, one column per element
     element_columns: list[str | None] = []  # element symbol of each column (None where a column is not an element)
 
@@ -168,8 +168,10 @@ class SnapshotReader(ABC):
 
         selection = self.selection if selection is None else selection  # until callers pass it
 
-        if dataset in self.derived_columns:
-            values = self.derived_columns[dataset](ptype, selection).astype(self._dataset_dtype(dataset), copy=False)
+        if (ptype, dataset) in self.derived_columns:
+            values = self.derived_columns[ptype, dataset](ptype, selection).astype(
+                self._dataset_dtype(dataset), copy=False
+            )
         else:
             values = self._read_local(ptype, dataset, selection)
 
@@ -261,7 +263,10 @@ class SnapshotReader(ABC):
         """
         Checks whether a dataset exists in the snapshot.
         """
-        if dataset in self.derived_columns:  # trying to support this would be tricky, it will raise an error anyway
+        if (
+            ptype,
+            dataset,
+        ) in self.derived_columns:  # trying to support this would be tricky, it will raise an error anyway
             return True
 
         hdf5_group = self.inverse_ptype_map[ptype]
@@ -509,7 +514,7 @@ class SwiftReader(SnapshotReader):
     def __init__(self, snapshot_path: Path, constants: OctaviusConstants, precision: str, n_io_chunks: int) -> None:
 
         super().__init__(snapshot_path, constants, precision, n_io_chunks)
-        self.derived_columns: dict[str, Callable] = {"sfr": self._derive_sfr}
+        self.derived_columns: dict[tuple[str, str], Callable] = {("gas", "sfr"): self._derive_sfr}
 
     def read_header(self) -> SimulationAttributes:
         """
@@ -668,8 +673,8 @@ class GadgetReader(SnapshotReader):
             for dataset in self.dataset_map
             if DATASET_REGISTRY[dataset].unit != u.dimensionless_unscaled
         }
-        self.derived_columns: dict[str, Callable] = {
-            "temperature": self._derive_temperature,
+        self.derived_columns: dict[tuple[str, str], Callable] = {
+            ("gas", "temperature"): self._derive_temperature,
         }
 
     def read_header(self) -> SimulationAttributes:
@@ -730,7 +735,6 @@ class GadgetReader(SnapshotReader):
         Reads data to calculate temperature according to method described
         in http://www.tapir.caltech.edu/~phopkins/Site/GIZMO_files/gizmo_documentation.html
         """
-        assert ptype == "gas", f"Temperature is configured to be computed from gas, not {ptype}."
 
         internal_energy = self._read_local(ptype, "internal_energy", selection)
 

@@ -126,7 +126,7 @@ def readable_xray_columns(reader: SnapshotReader) -> list[str]:
     optional = OPTIONAL_XRAY_GAS_COLUMNS + [element_fraction_name(symbol) for symbol in reader.available_elements]
 
     # check the reader's maps first, since has_dataset warns about quantities that the reader does not define at all
-    defined = [name for name in optional if name in reader.dataset_map or name in reader.derived_columns]
+    defined = [name for name in optional if name in reader.dataset_map or ("gas", name) in reader.derived_columns]
 
     return XRAY_GAS_COLUMNS + [name for name in defined if reader.has_dataset(ptype="gas", dataset=name)]
 

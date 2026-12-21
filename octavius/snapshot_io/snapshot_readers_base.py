@@ -118,16 +118,11 @@ class SnapshotReader(ABC):
     def _count_element_columns(self) -> int:
         """
         Returns the number of columns of the element mass fraction dataset (0 if no particle type has it).
-
-        AI-generated: claude-opus-5-5
         """
-        with h5py.File(self.snapshot_path, "r") as f:
-            for hdf5_group in self.ptype_map:
-                if hdf5_group in f and self.element_dataset in f[hdf5_group]:
-                    shape = f[hdf5_group][self.element_dataset].shape
-                    return shape[1] if len(shape) == 2 else 0
-
-        return 0
+        for hdf5_group in self.ptype_map:
+            if self.handler.has_path(hdf5_group, self.element_dataset):
+                shape = self.handler.dataset_shape(hdf5_group, self.element_dataset)
+                return shape[1] if len(shape) == 2 else 0
 
     @property
     def available_elements(self) -> list[str]:
@@ -261,16 +256,14 @@ class SnapshotReader(ABC):
             logger.warning(f"{dataset} is not defined to the reader class.")
             return False
 
-        with h5py.File(self.snapshot_path, "r") as f:
-            return hdf5_name in f.get(hdf5_group, {})
+        return self.handler.has_path(hdf5_group, hdf5_name)
 
     @cached_property
     def available_ptypes(self) -> list[str]:
         """
         Finds which ptypes are available in the raw snapshot (using internal names)
         """
-        with h5py.File(self.snapshot_path) as f:
-            return [pt for raw, pt in self.ptype_map.items() if raw in f and len(f[raw]) > 0]
+        return [ptype for hdf5_group, ptype in self.ptype_map.items() if self.handler.dataset_names(hdf5_group)]
 
     def read_unmapped_dataset(self, hdf5_group: str, dataset: str) -> np.ndarray:
         """
@@ -288,11 +281,11 @@ class SnapshotReader(ABC):
 
         return self._convert_units(dataset=dataset, values=values, conversion_factor=conversion_factor)
 
-    def read_particle_ids(self, ptype: str, selection: Selection | None = None) -> np.ndarray:
+    def read_particle_ids(self, ptype: str, selection: slice | Selection) -> np.ndarray:
         """
         Reads the snapshot particle IDs for the specified ptype. Returns an array of IDs.
         """
-        selection = selection = self._as_selection(ptype, selection)
+        selection = self._as_selection(ptype, selection)
 
         particle_ids = self.handler.read_slab(
             self.inverse_ptype_map[ptype], self.id_map["particle_id"], selection.local_slab(ptype), dtype=ID
@@ -367,8 +360,7 @@ class SnapshotReader(ABC):
         if not halo_id_name:
             return False
 
-        with h5py.File(self.snapshot_path, "r") as f:
-            return halo_id_name in f.get(self.inverse_ptype_map[ptype], {})
+        return self.handler.has_path(self.inverse_ptype_map[ptype], halo_id_name)
 
     def write_halo_ids(
         self,
@@ -494,38 +486,37 @@ class SwiftReader(SnapshotReader):
         """
         Parses header attributes into a dataclass (does derived quantities too). SWIFT can do simulations with evolving dark energy, so we use flat w0wa cdm cosmology, which reduces to flat lambda cdm when wa = 0; SWIFT also splits the header into cosmology and header fields.
         """
-        with h5py.File(self.snapshot_path, "r") as f:
-            cosmo = f["Cosmology"].attrs
-            header = f["Header"].attrs
+        cosmo = self.handler.read_attributes("Cosmology")
+        header = self.handler.read_attributes("Header")
 
-            boxsize_vec = header["BoxSize"]  # usually stored as (x, y, z) in Mpc comoving
-            boxsize_raw = boxsize_vec[0]
-            assert np.allclose(boxsize_vec, boxsize_raw), "Octavius does not presently support non-cubic boxes."
+        boxsize_vec = header["BoxSize"]  # usually stored as (x, y, z) in Mpc comoving
+        boxsize_raw = boxsize_vec[0]
+        assert np.allclose(boxsize_vec, boxsize_raw), "Octavius does not presently support non-cubic boxes."
 
-            unit_length_cgs = f["Units"].attrs["Unit length in cgs (U_L)"].item()
-            boxsize_cgs = boxsize_raw * unit_length_cgs
-            boxsize_kpc = boxsize_cgs / u.kpc.to(u.cm)
+        unit_length_cgs = self.handler.read_attributes("Units")["Unit length in cgs (U_L)"].item()
+        boxsize_cgs = boxsize_raw * unit_length_cgs
+        boxsize_kpc = boxsize_cgs / u.kpc.to(u.cm)
 
-            n_star = header["NumPart_Total"][4]
-            n_gas = header["NumPart_Total"][0]
+        n_star = header["NumPart_Total"][4]
+        n_gas = header["NumPart_Total"][0]
 
-            self.n_particles_total = header["NumPart_Total"]
-            self.particle_counts = {
-                ptype_name: int(self.n_particles_total[int(hdf5_key[-1])])
-                for hdf5_key, ptype_name in self.ptype_map.items()
-                if ptype_name in self.available_ptypes
-            }
+        self.n_particles_total = header["NumPart_Total"]
+        self.particle_counts = {
+            ptype_name: int(self.n_particles_total[int(hdf5_key[-1])])
+            for hdf5_key, ptype_name in self.ptype_map.items()
+            if ptype_name in self.available_ptypes
+        }
 
-            h = cosmo["h"].item()
-            a = cosmo["Scale-factor"].item()
-            w_0 = cosmo["w_0"].item()
-            w_a = cosmo["w_a"].item()
-            T_cmb_0 = cosmo["T_CMB_0 [K]"].item()  # I am not sure if this is strictly necessary but I put it in anyway
-            redshift = cosmo["Redshift"].item()
-            omega_matter = cosmo["Omega_m"].item()
-            omega_lambda = cosmo["Omega_lambda"].item()
+        h = cosmo["h"].item()
+        a = cosmo["Scale-factor"].item()
+        w_0 = cosmo["w_0"].item()
+        w_a = cosmo["w_a"].item()
+        T_cmb_0 = cosmo["T_CMB_0 [K]"].item()  # I am not sure if this is strictly necessary but I put it in anyway
+        redshift = cosmo["Redshift"].item()
+        omega_matter = cosmo["Omega_m"].item()
+        omega_lambda = cosmo["Omega_lambda"].item()
 
-            self.element_columns = _read_swift_element_columns(f)
+        self.element_columns = _read_swift_element_columns(self.handler)
 
         for ptype, count in self.particle_counts.items():
             logger.info(f"  {ptype}: {count:,} particles")
@@ -655,23 +646,22 @@ class GadgetReader(SnapshotReader):
         """
         Parses header attributes into a dataclass (does derived quantities too); assumes FlatLambdaCDM
         """
-        with h5py.File(self.snapshot_path, "r") as f:
-            header = f["Header"].attrs
+        header = self.handler.read_attributes("Header")
 
-            h = header["HubbleParam"]
-            boxsize = header["BoxSize"] / h
-            omega_matter = header["Omega0"]
-            omega_lambda = header["OmegaLambda"]
-            a = header["Time"]
-            redshift = header["Redshift"]
-            n_star, n_gas = header["NumPart_Total"][4], header["NumPart_Total"][0]
+        h = header["HubbleParam"]
+        boxsize = header["BoxSize"] / h
+        omega_matter = header["Omega0"]
+        omega_lambda = header["OmegaLambda"]
+        a = header["Time"]
+        redshift = header["Redshift"]
+        n_star, n_gas = header["NumPart_Total"][4], header["NumPart_Total"][0]
 
-            self.n_particles_total = header["NumPart_Total"]
-            self.particle_counts = {
-                ptype_name: int(self.n_particles_total[int(hdf5_key[-1])])
-                for hdf5_key, ptype_name in self.ptype_map.items()
-                if ptype_name in self.available_ptypes
-            }
+        self.n_particles_total = header["NumPart_Total"]
+        self.particle_counts = {
+            ptype_name: int(self.n_particles_total[int(hdf5_key[-1])])
+            for hdf5_key, ptype_name in self.ptype_map.items()
+            if ptype_name in self.available_ptypes
+        }
 
         for ptype, count in self.particle_counts.items():
             logger.info(f"  {ptype}: {count:,} particles")
@@ -729,30 +719,25 @@ class GadgetReader(SnapshotReader):
         return temperature
 
 
-def _read_swift_element_columns(f: h5py.File) -> list[str | None]:
+def _read_swift_element_columns(handler: IOHandler) -> list[str | None]:
     """
     Reads the element of each column of SWIFT's ElementMassFractions from the names SWIFT stores in
     SubgridScheme/NamedColumns, converted to element symbols. Returns an empty list if the names are not stored.
 
     AI-generated: claude-opus-5-5
     """
-    named_columns = f.get("SubgridScheme/NamedColumns/ElementMassFractions")
-    if named_columns is None:
+    group, dataset = "SubgridScheme/NamedColumns", "ElementMassFractions"
+    if not handler.has_path(group, dataset):
         logger.warning("No element names in SubgridScheme/NamedColumns; individual elements cannot be read.")
         return []
 
-    element_columns: list[str | None] = []
-    symbols = set(ELEMENT_SYMBOLS.values())
+    n_columns = handler.dataset_shape(group, dataset)[0]
+    names = [raw_name.decode() for raw_name in handler.read_slab(group, dataset, slice(0, n_columns))]
 
-    for raw_name in named_columns[:]:
-        name = raw_name.decode() if isinstance(raw_name, bytes) else str(raw_name)
+    symbols = {symbol: symbol for symbol in ELEMENT_SYMBOLS.values()}  # some names may already be symbols
+    element_columns = [(ELEMENT_SYMBOLS | symbols).get(name) for name in names]
 
-        if name in ELEMENT_SYMBOLS:  # full name, e.g. Oxygen
-            element_columns.append(ELEMENT_SYMBOLS[name])
-        elif name in symbols:  # already a symbol, e.g. O
-            element_columns.append(name)
-        else:
-            logger.warning(f"Unrecognised element column '{name}' in ElementMassFractions; it will not be readable.")
-            element_columns.append(None)
+    if None in element_columns:
+        logger.warning(f"Some element columns were not recognised and cannot be read: {', '.join(names)}.")
 
     return element_columns

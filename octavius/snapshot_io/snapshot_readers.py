@@ -24,7 +24,6 @@ from dataclasses import replace
 from pathlib import Path
 
 # other packages
-import h5py
 import numpy as np
 
 # internal imports
@@ -90,16 +89,15 @@ class KiaraReader(SwiftReader):
         """
         attributes = super().read_header()
 
-        with h5py.File(self.snapshot_path, "r") as f:
-            subgrid = f["SubgridScheme"].attrs if "SubgridScheme" in f else {}
-            radii_key = "KIARA dust grain-size bin radii [micron]"
-            density_key = "KIARA dust grain density [g/cm^3]"
+        subgrid = self.handler.read_attributes("SubgridScheme") if self.handler.has_path("SubgridScheme") else {}
+        radii_key = "KIARA dust grain-size bin radii [micron]"
+        density_key = "KIARA dust grain density [g/cm^3]"
 
-            if radii_key not in subgrid or density_key not in subgrid:
-                return attributes
+        if radii_key not in subgrid or density_key not in subgrid:
+            return attributes
 
-            radii = np.asarray(subgrid[radii_key], dtype=np.float64)
-            grain_density = float(np.asarray(subgrid[density_key]).item())
+        radii = np.asarray(subgrid[radii_key], dtype=np.float64)
+        grain_density = float(np.asarray(subgrid[density_key]).item())
 
         logger.info(f"Found {len(radii)} dust grain-size bins ({radii[0]:.3g}-{radii[-1]:.3g} micron).")
         self.simulation_attributes = replace(attributes, dust_grain_radii=radii, dust_grain_density=grain_density)

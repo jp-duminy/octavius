@@ -62,6 +62,13 @@ class IOHandler:
         with h5py.File(self.snapshot_path, "r") as snapshot:
             return snapshot[group][name].shape
 
+    def dataset_names(self, group: str) -> list[str]:
+        """
+        Returns a list of names of all datasets in the group.
+        """
+        with h5py.File(self.snapshot_path, "r") as snapshot:
+            return list(snapshot[group]) if group in snapshot else []
+
 
 def _read_slab(
     hdf5_dataset: h5py.Dataset,

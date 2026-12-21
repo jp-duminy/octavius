@@ -30,7 +30,7 @@ import astropy.units as u
 # internal imports
 from .io_handler import IOHandler
 from .dataset_selections import build_rank_selection
-from .dataset_selections import RankSelection, SliceSelection
+from .dataset_selections import RankSelection, SliceSelection, IndexSelection
 from ..data_management.parallel_reading import split_slab, generate_read_plan
 from ..data_management.physics import (
     derive_stellar_age,
@@ -50,6 +50,7 @@ logger = get_logger()
 
 SWIFT_NO_GROUP = 2147483647  # SWIFT's FOFGroupIDs sentinel for particles in no group
 HALO_ID_PROVENANCE = "octavius_halo_finder"  # attribute marking snapshot halo IDs which Octavius wrote
+type Selection = SliceSelection | RankSelection | IndexSelection
 
 
 class SnapshotReader(ABC):
@@ -79,7 +80,6 @@ class SnapshotReader(ABC):
         self.selection: RankSelection | SliceSelection | None = None  # set_maps() handles
 
         self.global_indices: dict[str, np.ndarray] | None = None  # instantiate to None so serial path works
-        self.subset_indices: np.ndarray | None = None
         self.simulation_attributes: SimulationAttributes | None = None
 
         self.inverse_ptype_map = {v: k for k, v in self.ptype_map.items()}
@@ -156,7 +156,7 @@ class SnapshotReader(ABC):
 
         return f"'{dataset}' is not available for {ptype} in the snapshot."
 
-    def read_dataset(self, ptype: str, dataset: str) -> np.ndarray:
+    def read_dataset(self, ptype: str, dataset: str, selection: Selection | None = None) -> np.ndarray:
         """
         Reads a particle dataset from the HDF5 file, returning it as an ndarray converted into
         internal code units and appropriate dtype, masked to the rank's allocation.
@@ -166,12 +166,14 @@ class SnapshotReader(ABC):
 
         logger.debug(f"Loading '{dataset}' for {ptype}.")
 
-        if dataset in self.derived_columns:
-            return self.derived_columns[dataset](ptype).astype(
-                self._dataset_dtype(dataset), copy=False
-            )  # passes it to a bespoke function
+        selection = self.selection if selection is None else selection  # until callers pass it
 
-        return self._read_raw(ptype, dataset)
+        if dataset in self.derived_columns:
+            values = self.derived_columns[dataset](ptype, selection).astype(self._dataset_dtype(dataset), copy=False)
+        else:
+            values = self._read_local(ptype, dataset, selection)
+
+        return selection.finalise(ptype, values)
 
     def read_requested_columns(
         self,
@@ -182,82 +184,54 @@ class SnapshotReader(ABC):
         """
         Reads requested datasets for a stage.
         """
-        self.subset_indices = sorted_snapshot_indices
-        result = {dataset: self.read_dataset(ptype, dataset) for dataset in datasets}
+        selection = IndexSelection(sorted_snapshot_indices)
 
-        return result
+        return {dataset: self.read_dataset(ptype, dataset, selection) for dataset in datasets}
 
-    def _read_raw(self, ptype: str, dataset: str) -> np.ndarray:
+    def _read_local(self, ptype: str, dataset: str, selection: Selection) -> np.ndarray:
         """
-        Reads a HDF5 dataset from the file, handling dtypes, unit conversions, and masks.
-        """
-        hdf5_group = self.inverse_ptype_map[ptype]
-        hdf5_name = self.dataset_map_overrides.get((ptype, dataset), self.dataset_map[dataset])
-
-        # serial mini-slice reads for analyser
-        if self.subset_indices is not None:
-            read_plan = generate_read_plan(idx_sorted=self.subset_indices)
-            conversion_factor = self._unit_conversion_factor(dataset, hdf5_group, hdf5_name)
-
-            with h5py.File(self.snapshot_path, "r") as f:
-                hdf5_dataset = f[hdf5_group][hdf5_name]
-                n_particles = len(self.subset_indices)
-
-                # allocate output
-                if dataset in self.column_indices:
-                    values = np.empty(n_particles, dtype=hdf5_dataset.dtype)
-                else:
-                    full_shape = (n_particles,) + hdf5_dataset.shape[1:]
-                    values = np.empty(full_shape, dtype=hdf5_dataset.dtype)
-
-                # iterate over the slices and read them into the output
-                position = 0
-                for read_slice, mask in read_plan:
-                    if dataset in self.column_indices:  # 2D columns
-                        chunk = hdf5_dataset[read_slice, self.column_indices[dataset]]
-                    else:
-                        chunk = hdf5_dataset[read_slice]
-
-                    if mask is not None:
-                        chunk = chunk[mask]
-
-                    values[position : position + len(chunk)] = chunk
-                    position += len(chunk)  # analogous to offsets array
-
-            # close file, convert units and return (no MPI)
-            output = self._convert_units(dataset=dataset, values=values, conversion_factor=conversion_factor)
-
-            return output
-
-        # pipeline read path (optional MPI, chunked/slab reads with redistribution)
-        result = self._read_selection(ptype, dataset, self.selection)
-
-        return result
-
-    def _read_selection(self, ptype: str, dataset: str, selection: RankSelection | SliceSelection) -> np.ndarray:
-        """
-        Reads the specified `dataset`, grabbing the particles specified by the `selection` object. Handles the
-        code units and such.
+        Reads a HDF5 dataset per the inputs and applies conversions, no MPI yet.
         """
         hdf5_group = self.inverse_ptype_map[ptype]
         hdf5_name = self.dataset_map_overrides.get((ptype, dataset), self.dataset_map[dataset])
+        column = self.column_indices.get(dataset)  # for metallicity cols
 
-        values = self.handler.read_slab(
-            hdf5_group,
-            hdf5_name,
-            selection.local_slab(ptype),
-            column=self.column_indices.get(dataset),  # metallicity again
-            dtype=self._dataset_dtype(dataset),
-        )
+        if isinstance(selection, IndexSelection):
+            values = self._read_indices(hdf5_group, hdf5_name, selection.indices, column)
+        else:
+            values = self.handler.read_slab(
+                hdf5_group, hdf5_name, selection.local_slab(ptype), column=column, dtype=self._dataset_dtype(dataset)
+            )
 
-        mask = selection.local_mask(ptype)
-        if mask is not None:
-            values = values[mask]
+            mask = selection.local_mask(ptype)
+            if mask is not None:
+                values = values[mask]
 
         conversion_factor = self._unit_conversion_factor(dataset, hdf5_group, hdf5_name)
-        values = self._convert_units(dataset=dataset, values=values, conversion_factor=conversion_factor)
 
-        return selection.finalise(ptype, values)
+        return self._convert_units(dataset=dataset, values=values, conversion_factor=conversion_factor)
+
+    # TODO: temporary, nuke after refactor
+    def _read_indices(self, hdf5_group: str, hdf5_name: str, indices: np.ndarray, column: int | None) -> np.ndarray:
+        """
+        Reads scattered particles by their sorted snapshot indices, in mini-slices.
+        """
+        with h5py.File(self.snapshot_path, "r") as f:
+            hdf5_dataset = f[hdf5_group][hdf5_name]
+            col_shape = () if column is not None else hdf5_dataset.shape[1:]
+            values = np.empty((len(indices),) + col_shape, dtype=hdf5_dataset.dtype)
+
+            position = 0
+            for read_slice, mask in generate_read_plan(idx_sorted=indices):
+                chunk = hdf5_dataset[read_slice] if column is None else hdf5_dataset[read_slice, column]
+
+                if mask is not None:
+                    chunk = chunk[mask]
+
+                values[position : position + len(chunk)] = chunk
+                position += len(chunk)  # analogous to offsets array
+
+        return values
 
     def _slice_selection(self, ptype: str, slab: slice = slice(None)) -> SliceSelection:
         """
@@ -317,7 +291,7 @@ class SnapshotReader(ABC):
         """
         selection = self._slice_selection(ptype, slice(None) if slab is None else slab)
 
-        return self._read_selection(ptype, dataset, selection)
+        return self.read_dataset(ptype, dataset, selection)
 
     def read_unmapped_dataset(self, hdf5_group: str, dataset: str) -> np.ndarray:
         """
@@ -645,11 +619,11 @@ class SwiftReader(SnapshotReader):
         """
         return np.where(halo_ids == -1, SWIFT_NO_GROUP, halo_ids + 1).astype(ID)
 
-    def _derive_sfr(self, ptype: str = "gas") -> np.ndarray:
+    def _derive_sfr(self, ptype: str, selection: Selection) -> np.ndarray:
         """
         Sets the negative SFRs stored in SWIFT snapshots to 0.
         """
-        sfrs = self._read_raw(ptype=ptype, dataset="sfr")
+        sfrs = self._read_local(ptype, "sfr", selection)
         np.maximum(sfrs, 0.0, out=sfrs)
 
         return sfrs
@@ -751,21 +725,21 @@ class GadgetReader(SnapshotReader):
 
         return conversion_factor
 
-    def _derive_temperature(self, ptype: str = "gas") -> np.ndarray:
+    def _derive_temperature(self, ptype: str, selection: Selection) -> np.ndarray:
         """
         Reads data to calculate temperature according to method described
         in http://www.tapir.caltech.edu/~phopkins/Site/GIZMO_files/gizmo_documentation.html
         """
         assert ptype == "gas", f"Temperature is configured to be computed from gas, not {ptype}."
 
-        internal_energy = self._read_raw(ptype, "internal_energy")
+        internal_energy = self._read_local(ptype, "internal_energy", selection)
 
-        try:
-            electron_abundance = self._read_raw(ptype, "electron_abundance")
-        except KeyError:
+        if self.has_dataset(ptype, "electron_abundance"):
+            electron_abundance = self._read_local(ptype, "electron_abundance", selection)
+        else:
             electron_abundance = np.ones_like(internal_energy)
 
-        helium_fraction = self._read_raw(ptype, "helium_fraction")
+        helium_fraction = self._read_local(ptype, "helium_fraction", selection)
 
         temperature = calculate_temperature(
             internal_energy=internal_energy,

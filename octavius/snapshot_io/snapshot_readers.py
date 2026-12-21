@@ -33,7 +33,8 @@ from ..data_management.physics import (
     calculate_temperature,
     calculate_tng_x_neutral,
 )
-from .snapshot_readers_base import SnapshotReader, SwiftReader, GadgetReader
+from .snapshot_readers_base import SnapshotReader, SwiftReader, GadgetReader, Selection
+from .dataset_selections import IndexSelection
 from ..log import get_logger
 
 logger = get_logger()
@@ -142,27 +143,27 @@ class ColibreReader(SwiftReader):
             }
         )
 
-    def _derive_dust_mass(self, ptype: str = "gas") -> np.ndarray:
+    def _derive_dust_mass(self, ptype: str, selection: Selection) -> np.ndarray:
         """
         Derives dust mass from fraction stored in snapshot.
         """
-        total_mass = self._read_raw(ptype=ptype, dataset="mass")
-        dust_fraction = self._read_raw(ptype=ptype, dataset="dust_mass_fractions")
+        total_mass = self._read_local(ptype, "mass", selection)
+        dust_fraction = self._read_local(ptype, "dust_mass_fractions", selection)
 
         dust_mass = dust_fraction * total_mass
 
         return dust_mass
 
-    def _derive_mass_HI(self, ptype: str = "gas") -> np.ndarray:
+    def _derive_mass_HI(self, ptype: str, selection: Selection) -> np.ndarray:
         """
         Derive HI fraction from species fractions and XH.
         """
-        species_HI = self._read_raw(ptype=ptype, dataset="species_HI")
-        gas_mass = self._read_raw(ptype=ptype, dataset="mass")
+        species_HI = self._read_local(ptype, "species_HI", selection)
+        gas_mass = self._read_local(ptype, "mass", selection)
 
         # derive XH
-        helium_fraction = self._read_raw(ptype=ptype, dataset="helium_fraction")
-        metallicity = self._read_raw(ptype=ptype, dataset="metallicity")
+        helium_fraction = self._read_local(ptype, "helium_fraction", selection)
+        metallicity = self._read_local(ptype, "metallicity", selection)
         fHI = (1.0 - helium_fraction - metallicity) * species_HI
         np.clip(fHI, a_min=0.0, a_max=1.0, out=fHI)
 
@@ -170,16 +171,16 @@ class ColibreReader(SwiftReader):
 
         return mass_H1
 
-    def _derive_mass_H2(self, ptype: str = "gas") -> np.ndarray:
+    def _derive_mass_H2(self, ptype: str, selection: Selection) -> np.ndarray:
         """
         Derive H2 fraction from species fractions and XH.
         """
-        species_H2 = self._read_raw(ptype=ptype, dataset="species_H2")
-        gas_mass = self._read_raw(ptype=ptype, dataset="mass")
+        species_H2 = self._read_local(ptype, "species_H2", selection)
+        gas_mass = self._read_local(ptype, "mass", selection)
 
         # derive XH
-        helium_fraction = self._read_raw(ptype=ptype, dataset="helium_fraction")
-        metallicity = self._read_raw(ptype=ptype, dataset="metallicity")
+        helium_fraction = self._read_local(ptype, "helium_fraction", selection)
+        metallicity = self._read_local(ptype, "metallicity", selection)
 
         fH2 = (1.0 - helium_fraction - metallicity) * 2.0 * species_H2  # diatomic
         np.clip(fH2, a_min=0.0, a_max=1.0, out=fH2)
@@ -248,14 +249,14 @@ class SimbaReader(GadgetReader):
         """
         return halo_ids.astype(ID) + 1
 
-    def _derive_mass_HI(self, ptype: str = "gas") -> np.ndarray:
+    def _derive_mass_HI(self, ptype: str, selection: Selection) -> np.ndarray:
         """
         Converts the NeutralHydrogenAbundance (nHI/nH) to fHI (fraction of mass which is hydrogen)
         """
-        neutral_fraction = self._read_raw(ptype=ptype, dataset="HI_abundance")
-        helium_fraction = self._read_raw(ptype=ptype, dataset="helium_fraction")
-        metallicity = self._read_raw(ptype=ptype, dataset="metallicity")
-        gas_mass = self._read_raw(ptype=ptype, dataset="mass")
+        neutral_fraction = self._read_local(ptype, "HI_abundance", selection)
+        helium_fraction = self._read_local(ptype, "helium_fraction", selection)
+        metallicity = self._read_local(ptype, "metallicity", selection)
+        gas_mass = self._read_local(ptype, "mass", selection)
 
         fHI = (1.0 - helium_fraction - metallicity) * neutral_fraction
         np.clip(fHI, a_min=0.0, a_max=1.0, out=fHI)
@@ -263,14 +264,14 @@ class SimbaReader(GadgetReader):
 
         return mass_HI
 
-    def _derive_mass_H2(self, ptype: str = "gas") -> np.ndarray:
+    def _derive_mass_H2(self, ptype: str, selection: Selection) -> np.ndarray:
         """
         Converts the FractionH2 (mH2/mH) to H2 mass fraction of total particle mass.
         """
-        molecular_fraction = self._read_raw(ptype=ptype, dataset="H2_fraction")
-        helium_fraction = self._read_raw(ptype=ptype, dataset="helium_fraction")
-        metallicity = self._read_raw(ptype=ptype, dataset="metallicity")
-        gas_mass = self._read_raw(ptype=ptype, dataset="mass")
+        molecular_fraction = self._read_local(ptype, "H2_fraction", selection)
+        helium_fraction = self._read_local(ptype, "helium_fraction", selection)
+        metallicity = self._read_local(ptype, "metallicity", selection)
+        gas_mass = self._read_local(ptype, "mass", selection)
 
         fH2 = (1.0 - helium_fraction - metallicity) * molecular_fraction
         np.clip(fH2, a_min=0.0, a_max=1.0, out=fH2)
@@ -362,14 +363,15 @@ class TNGReader(GadgetReader):
         self.derived_columns["mass_H2"] = self._derive_mass_H2
         self.derived_columns["mass_HI"] = self._derive_mass_HI
 
-    def read_dataset(self, ptype: str, dataset: str) -> np.ndarray:
+    def read_dataset(self, ptype: str, dataset: str, selection: Selection | None = None) -> np.ndarray:
         """
         Overrides read_dataset() for DM masses.
         """
         if ptype == "dm" and dataset == "mass":
-            return self._derive_dm_mass()
+            selection = self.selection if selection is None else selection
+            return selection.finalise(ptype, self._derive_dm_mass(ptype, selection))
 
-        return super().read_dataset(ptype, dataset)
+        return super().read_dataset(ptype, dataset, selection)
 
     def has_dataset(self, ptype: str, dataset: str) -> bool:
         """
@@ -395,13 +397,12 @@ class TNGReader(GadgetReader):
         """
         Reimplemented to clear the hydrogen cache.
         """
-        self.subset_indices = sorted_snapshot_indices
-        result = {dataset: self.read_dataset(ptype, dataset) for dataset in datasets}
+        result = super().read_requested_columns(ptype, datasets, sorted_snapshot_indices)
         self._hydrogen_cache = None  # clear the hydrogen cache
 
         return result
 
-    def _compute_hydrogen_masses(self, ptype: str = "gas") -> tuple[np.ndarray, np.ndarray]:
+    def _compute_hydrogen_masses(self, ptype: str, selection: Selection) -> tuple[np.ndarray, np.ndarray]:
         """
         Derives mass_HI and mass_H2 using Blitz & Rosolowsky (2006) & Stevens et al. (2019). Since
         this is rather expensive in requesting a whopping 8 datasets, we use a cache.
@@ -409,14 +410,14 @@ class TNGReader(GadgetReader):
         if self._hydrogen_cache is not None:
             return self._hydrogen_cache
 
-        neutral_fraction = self._read_raw(ptype=ptype, dataset="HI_abundance")  # TODO: change name convention
-        electron_abundance = self._read_raw(ptype=ptype, dataset="electron_abundance")
-        rho = self._read_raw(ptype=ptype, dataset="rho")
-        internal_energy = self._read_raw(ptype=ptype, dataset="internal_energy")
-        sfr = self._read_raw(ptype=ptype, dataset="sfr")
-        helium_fraction = self._read_raw(ptype=ptype, dataset="helium_fraction")
-        metallicity = self._read_raw(ptype=ptype, dataset="metallicity")
-        gas_mass = self._read_raw(ptype=ptype, dataset="mass")
+        neutral_fraction = self._read_local(ptype, "HI_abundance", selection)  # TODO: change name convention
+        electron_abundance = self._read_local(ptype, "electron_abundance", selection)
+        rho = self._read_local(ptype, "rho", selection)
+        internal_energy = self._read_local(ptype, "internal_energy", selection)
+        sfr = self._read_local(ptype, "sfr", selection)
+        helium_fraction = self._read_local(ptype, "helium_fraction", selection)
+        metallicity = self._read_local(ptype, "metallicity", selection)
+        gas_mass = self._read_local(ptype, "mass", selection)
         hydrogen_fraction = 1.0 - helium_fraction - metallicity
 
         x_neutral = calculate_tng_x_neutral(
@@ -451,36 +452,33 @@ class TNGReader(GadgetReader):
         self._hydrogen_cache = (mass_HI, mass_H2)
         return self._hydrogen_cache
 
-    def _derive_mass_HI(self, ptype: str = "gas") -> np.ndarray:
+    def _derive_mass_HI(self, ptype: str, selection: Selection) -> np.ndarray:
         """
         Derives fHI using Blitz & Rosolowsky (2006) & Stevens et al. (2019)
         """
-        return self._compute_hydrogen_masses(ptype=ptype)[0]
+        return self._compute_hydrogen_masses(ptype=ptype, selection=selection)[0]
 
-    def _derive_mass_H2(self, ptype: str = "gas") -> np.ndarray:
+    def _derive_mass_H2(self, ptype: str, selection: Selection) -> np.ndarray:
         """
         Derives fH2 using Blitz & Rosolowsky (2006) & Stevens (2019).
         """
-        return self._compute_hydrogen_masses(ptype=ptype)[1]
+        return self._compute_hydrogen_masses(ptype=ptype, selection=selection)[1]
 
-    def _derive_dm_mass(self) -> np.ndarray:
+    def _derive_dm_mass(self, ptype: str, selection: Selection | None = None) -> np.ndarray:
         """
         Derives the DM mass from header mass table.
         """
         logger.debug("Reading 'dm' masses from header mass table.")
         dm_mass_raw = self.handler.read_attributes("Header")["MassTable"][1]
-
         dm_mass = dm_mass_raw * self.unit_conversions["mass"]
 
-        if self.subset_indices is not None:
-            return np.full(shape=len(self.subset_indices), fill_value=dm_mass, dtype=self._dataset_dtype("mass"))
+        if isinstance(selection, IndexSelection):
+            n_particles = len(selection.indices)
+        else:
+            slab, mask = selection.local_slab(ptype), selection.local_mask(ptype)
+            n_particles = slab.stop - slab.start if mask is None else np.count_nonzero(mask)
 
-        slab = self.selection.local_slab("dm")
-        mask = self.selection.local_mask("dm")
-        n_particles = slab.stop - slab.start if mask is None else np.count_nonzero(mask)
-        dm_masses = np.full(n_particles, dm_mass, dtype=self._dataset_dtype("mass"))
-
-        return self.selection.finalise("dm", dm_masses)
+        return np.full(n_particles, dm_mass, dtype=self._dataset_dtype("mass"))
 
 
 READER_MAP: dict[str, type[SnapshotReader]] = {

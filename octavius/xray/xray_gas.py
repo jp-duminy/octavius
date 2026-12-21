@@ -143,7 +143,6 @@ def read_physical_columns(
     scale_factor = reader.simulation_attributes.scale_factor
 
     data = reader.read_requested_columns(ptype=ptype, datasets=columns, sorted_snapshot_indices=snapshot_indices)
-    reader.subset_indices = None  # do not leave the reader restricted to these particles
 
     unwrap_positions(positions=data["pos"], centre=centre, boxsize=reader.simulation_attributes.boxsize)
 

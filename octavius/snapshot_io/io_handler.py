@@ -39,7 +39,7 @@ class IOHandler:
         Reads and returns an array corresponding to the requested `slab` of a HDF5 dataset (goes `group` -> `name`).
         """
         with h5py.File(self.snapshot_path, "r") as snapshot:
-            return read_slab(snapshot[group][name], slab, self.n_io_chunks, column=column, dtype=dtype)
+            return _read_slab(snapshot[group][name], slab, self.n_io_chunks, column=column, dtype=dtype)
 
     def read_attributes(self, group: str, name: str | None = None) -> dict[str, Any]:
         """
@@ -63,7 +63,7 @@ class IOHandler:
             return snapshot[group][name].shape
 
 
-def read_slab(
+def _read_slab(
     hdf5_dataset: h5py.Dataset,
     slab: slice,
     n_io_chunks: int,

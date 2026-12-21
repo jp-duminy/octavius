@@ -28,8 +28,9 @@ from astropy.cosmology import FlatLambdaCDM, Flatw0waCDM
 import astropy.units as u
 
 # internal imports
-from .io_handler import read_slab
-from .._core.mpi import redistribute_data
+from .io_handler import IOHandler
+from .dataset_selections import build_rank_selection
+from .dataset_selections import RankSelection, SliceSelection
 from ..data_management.parallel_reading import split_slab, generate_read_plan
 from ..data_management.physics import (
     derive_stellar_age,
@@ -41,7 +42,7 @@ from ..data_management.conventions import (
     gadget_unit_conversion_factor,
 )
 from .._core import DATASET_REGISTRY
-from .._core.datasets import ID, INDEX
+from .._core.datasets import ID
 from .._core.elements import ELEMENT_SYMBOLS, element_fraction_name
 from ..log import get_logger
 
@@ -74,8 +75,10 @@ class SnapshotReader(ABC):
         self.constants = constants
         self.n_io_chunks = n_io_chunks  # set from config
         self.precision = precision
+        self.handler = IOHandler(snapshot_path=snapshot_path, n_io_chunks=n_io_chunks)
+        self.selection: RankSelection | SliceSelection | None = None  # set_maps() handles
+
         self.global_indices: dict[str, np.ndarray] | None = None  # instantiate to None so serial path works
-        self.maps: dict[str, np.ndarray] | None = None
         self.subset_indices: np.ndarray | None = None
         self.simulation_attributes: SimulationAttributes | None = None
 
@@ -194,10 +197,10 @@ class SnapshotReader(ABC):
         # serial mini-slice reads for analyser
         if self.subset_indices is not None:
             read_plan = generate_read_plan(idx_sorted=self.subset_indices)
+            conversion_factor = self._unit_conversion_factor(dataset, hdf5_group, hdf5_name)
 
             with h5py.File(self.snapshot_path, "r") as f:
                 hdf5_dataset = f[hdf5_group][hdf5_name]
-                conversion_factor = self._unit_conversion_factor(dataset=dataset, hdf5_dataset=hdf5_dataset)
                 n_particles = len(self.subset_indices)
 
                 # allocate output
@@ -227,29 +230,44 @@ class SnapshotReader(ABC):
             return output
 
         # pipeline read path (optional MPI, chunked/slab reads with redistribution)
-        slab = self.slabs[ptype]
-
-        with h5py.File(self.snapshot_path, "r") as f:
-            hdf5_dataset = f[hdf5_group][hdf5_name]
-            conversion_factor = self._unit_conversion_factor(dataset=dataset, hdf5_dataset=hdf5_dataset)
-
-            column_index = self.column_indices.get(dataset)  # for metallicity cols
-
-            raw_array = read_slab(
-                hdf5_dataset, slab, self.n_io_chunks, column=column_index, dtype=self._dataset_dtype(dataset)
-            )
-
-            filtered_array = raw_array[self.masks[ptype]]
-
-        # close file, convert units, return
-        output = self._convert_units(dataset=dataset, values=filtered_array, conversion_factor=conversion_factor)
-
-        if self.maps is not None:
-            result = redistribute_data(local_data=output, redistribution_map=self.maps[ptype], comm=self.comm)
-        else:
-            result = output
+        result = self._read_selection(ptype, dataset, self.selection)
 
         return result
+
+    def _read_selection(self, ptype: str, dataset: str, selection: RankSelection | SliceSelection) -> np.ndarray:
+        """
+        Reads the specified `dataset`, grabbing the particles specified by the `selection` object. Handles the
+        code units and such.
+        """
+        hdf5_group = self.inverse_ptype_map[ptype]
+        hdf5_name = self.dataset_map_overrides.get((ptype, dataset), self.dataset_map[dataset])
+
+        values = self.handler.read_slab(
+            hdf5_group,
+            hdf5_name,
+            selection.local_slab(ptype),
+            column=self.column_indices.get(dataset),  # metallicity again
+            dtype=self._dataset_dtype(dataset),
+        )
+
+        mask = selection.local_mask(ptype)
+        if mask is not None:
+            values = values[mask]
+
+        conversion_factor = self._unit_conversion_factor(dataset, hdf5_group, hdf5_name)
+        values = self._convert_units(dataset=dataset, values=values, conversion_factor=conversion_factor)
+
+        return selection.finalise(ptype, values)
+
+    def _slice_selection(self, ptype: str, slab: slice = slice(None)) -> SliceSelection:
+        """
+        Wraps a slab of a ptype's particles as a SliceSelection, filling in a missing start or stop.
+        """
+        start, stop, step = slab.indices(self.particle_counts[ptype])
+        if step != 1:
+            raise ValueError(f"Snapshot reads need to be contiguous slices (passed a step of {step}).")
+
+        return SliceSelection(slice(start, stop))
 
     def set_maps(
         self,
@@ -262,22 +280,8 @@ class SnapshotReader(ABC):
         Sets the per-rank slabs (which part of the dataset it reads); the masks (for the haloes which belong to it);
         the maps (to know where other haloes belong); and the COMM_WORLD object (for MPI)
         """
-        self.slabs = slabs
-        self.masks = masks
-        self.maps = maps
-        self.comm = comm
-        self.global_indices: dict[str, np.ndarray] = {}
-
-        assert slabs.keys() == masks.keys()
-
-        for ptype in sorted(
-            masks
-        ):  # must be sorted so ranks iterate in same order, otherwise rank desync crashes can occur
-            slab = slabs[ptype]
-            global_indices = np.arange(slab.start, slab.stop, dtype=INDEX)[masks[ptype]]
-            self.global_indices[ptype] = redistribute_data(
-                local_data=global_indices, redistribution_map=maps[ptype], comm=comm
-            )
+        self.selection = build_rank_selection(slabs=slabs, masks=masks, maps=maps, comm=comm)
+        self.global_indices = self.selection.global_indices
 
     def has_dataset(self, ptype: str, dataset: str) -> bool:
         """
@@ -308,38 +312,26 @@ class SnapshotReader(ABC):
 
     def read_full_dataset(self, ptype: str, dataset: str, slab: slice | None = None) -> np.ndarray:
         """
-        Reads an entire particle dataset (or just the given slab of it) in internal code units, ignoring the pipeline's
-        slabs, masks and redistribution. This is for pre-processing (e.g. halo finding) before the particle
-        distribution across ranks is known.
+        For reading a full dataset without slabs/masks/redistribution. This is for the 3D FOF halo finder. Can
+        either do everything or, if passing `slab`, does the contiguous slice.
         """
-        hdf5_group = self.inverse_ptype_map[ptype]
-        hdf5_name = self.dataset_map_overrides.get((ptype, dataset), self.dataset_map[dataset])
+        selection = self._slice_selection(ptype, slice(None) if slab is None else slab)
 
-        with h5py.File(self.snapshot_path, "r") as f:
-            hdf5_dataset = f[hdf5_group][hdf5_name]
-            conversion_factor = self._unit_conversion_factor(dataset=dataset, hdf5_dataset=hdf5_dataset)
-            if slab is None:
-                slab = slice(0, hdf5_dataset.shape[0])
-            values = read_slab(hdf5_dataset, slab, self.n_io_chunks, dtype=self._dataset_dtype(dataset))
-
-        return self._convert_units(dataset=dataset, values=values, conversion_factor=conversion_factor)
+        return self._read_selection(ptype, dataset, selection)
 
     def read_unmapped_dataset(self, hdf5_group: str, dataset: str) -> np.ndarray:
         """
-        Reads a whole dataset (e.g. ``pos``) in internal code units from a particle group that is not mapped to an
-        Octavius ptype, such as the low-resolution background particles (PartType2) of zoom simulations. Returns an
-        empty array if the group or dataset is not in the snapshot.
+        For a particle group type not mapped to an Octavius ptype, reads the whole dataset into the internal code
+        units. This is used for zoom sims where there are low-res background particles, the elusive PartType2.
         """
         hdf5_name = self.dataset_map[dataset]
 
-        with h5py.File(self.snapshot_path, "r") as f:
-            if hdf5_group not in f or hdf5_name not in f[hdf5_group]:
-                return np.empty((0, 3) if dataset in ("pos", "vel") else 0, dtype=self._dataset_dtype(dataset))
+        if not self.handler.has_path(hdf5_group, hdf5_name):
+            return np.empty((0, 3) if dataset in ("pos", "vel") else 0, dtype=self._dataset_dtype(dataset))
 
-            hdf5_dataset = f[hdf5_group][hdf5_name]
-            conversion_factor = self._unit_conversion_factor(dataset=dataset, hdf5_dataset=hdf5_dataset)
-            hdf5_slice = slice(0, hdf5_dataset.shape[0])
-            values = read_slab(hdf5_dataset, hdf5_slice, self.n_io_chunks, dtype=self._dataset_dtype(dataset))
+        hdf5_slice = slice(0, self.handler.dataset_shape(hdf5_group, hdf5_name)[0])
+        values = self.handler.read_slab(hdf5_group, hdf5_name, hdf5_slice, dtype=self._dataset_dtype(dataset))
+        conversion_factor = self._unit_conversion_factor(dataset, hdf5_group, hdf5_name)
 
         return self._convert_units(dataset=dataset, values=values, conversion_factor=conversion_factor)
 
@@ -347,28 +339,17 @@ class SnapshotReader(ABC):
         """
         Reads the snapshot particle IDs for the specified ptype. Returns an array of IDs.
         """
-        hdf5_group = self.inverse_ptype_map[ptype]
-        pid_name = self.id_map["particle_id"]
+        selection = self._slice_selection(ptype) if self.selection is None else self.selection
 
-        with h5py.File(self.snapshot_path, "r") as f:
-            hdf5_dataset = f[hdf5_group][pid_name]
+        particle_ids = self.handler.read_slab(
+            self.inverse_ptype_map[ptype], self.id_map["particle_id"], selection.local_slab(ptype), dtype=ID
+        )
 
-            if self.maps is None:
-                total_slice = slice(0, hdf5_dataset.shape[0])
-                particle_ids = read_slab(hdf5_dataset, total_slice, self.n_io_chunks, dtype=ID)
+        mask = selection.local_mask(ptype)
+        if mask is not None:
+            particle_ids = particle_ids[mask]
 
-                result = particle_ids
-
-            else:
-                slab = self.slabs[ptype]
-                particle_ids = read_slab(hdf5_dataset, slab, self.n_io_chunks, dtype=ID)
-
-                filtered_particle_ids = particle_ids[self.masks[ptype]]
-                result = redistribute_data(
-                    local_data=filtered_particle_ids, redistribution_map=self.maps[ptype], comm=self.comm
-                )
-
-        return result.astype(ID, copy=False)
+        return selection.finalise(ptype, particle_ids)
 
     def _convert_units(self, dataset: str, values: np.ndarray, conversion_factor: float) -> np.ndarray:
         """
@@ -405,7 +386,7 @@ class SnapshotReader(ABC):
         ...
 
     @abstractmethod
-    def _unit_conversion_factor(self, dataset: str, hdf5_dataset: h5py.Dataset) -> float:
+    def _unit_conversion_factor(self, dataset: str, hdf5_group: str, hdf5_name: str) -> float:
         """
         Snapshot-specific unit conversion factors.
         """
@@ -617,17 +598,18 @@ class SwiftReader(SnapshotReader):
 
         return self.simulation_attributes
 
-    def _unit_conversion_factor(self, dataset: str, hdf5_dataset: h5py.Dataset):
+    def _unit_conversion_factor(self, dataset: str, hdf5_group: str, hdf5_name: str) -> float:
         """
         SWIFT units, parsed from dataset attrs.
         """
-        a_exp = hdf5_dataset.attrs["a-scale exponent"]
-        h_exp = hdf5_dataset.attrs["h-scale exponent"]
-        cgs_factor = hdf5_dataset.attrs["Conversion factor to CGS (not including cosmological corrections)"]
+        attributes = self.handler.read_attributes(hdf5_group, hdf5_name)
+        a_exp = attributes["a-scale exponent"]
+        h_exp = attributes["h-scale exponent"]
+        cgs_factor = attributes["Conversion factor to CGS (not including cosmological corrections)"]
 
         # a field SWIFT writes in physical units (e.g. KIARA's SubgridDensities) keeps the a-scale exponent of its
         # comoving form in the attributes, but its values carry no factor of a
-        if int(np.asarray(hdf5_dataset.attrs.get("Value stored as physical", 0)).ravel()[0]) == 1:
+        if int(np.asarray(attributes.get("Value stored as physical", 0)).ravel()[0]) == 1:
             a_exp = 0.0
 
         target_units = DATASET_REGISTRY[dataset]
@@ -649,9 +631,7 @@ class SwiftReader(SnapshotReader):
         if slab.start is None:  # SnapshotHaloSource calls this without slab arg
             slab = slice(0, self.particle_counts[ptype])
 
-        with h5py.File(self.snapshot_path, "r") as f:
-            halo_hdf5_dataset = f[hdf5_group][halo_id_name]
-            raw_halo_ids = read_slab(halo_hdf5_dataset, slab, self.n_io_chunks, dtype=ID)
+        raw_halo_ids = self.handler.read_slab(hdf5_group, halo_id_name, slab, dtype=ID)
 
         sentinel_mask = raw_halo_ids == SWIFT_NO_GROUP  # int32 max value (as for why they do this? I have no idea)
         raw_halo_ids -= 1  # SWIFT is also 1-indexed
@@ -763,11 +743,10 @@ class GadgetReader(SnapshotReader):
         return self.simulation_attributes
 
     # FIXME: currently only works for default units, doesn't parse exotic snapshot code units
-    def _unit_conversion_factor(self, dataset: str, hdf5_dataset: h5py.Dataset) -> float:
+    def _unit_conversion_factor(self, dataset: str, hdf5_group: str, hdf5_name: str) -> float:
         """
         Calls unit conversion factors from Gizmo documentation.
         """
-        hdf5_dataset = hdf5_dataset  # unused
         conversion_factor = self.unit_conversions.get(dataset, 1.0)
 
         return conversion_factor

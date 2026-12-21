@@ -27,9 +27,7 @@ import h5py
 import numpy as np
 
 # internal imports
-from .io_handler import read_slab
 from .._core.datasets import ID
-from .._core.mpi import redistribute_data
 from ..data_management.physics import (
     TNGConstants,
     calculate_temperature,
@@ -238,9 +236,7 @@ class SimbaReader(GadgetReader):
         if slab.start is None:  # SnapshotHaloSource calls this without slab arg
             slab = slice(0, self.particle_counts[ptype])
 
-        with h5py.File(self.snapshot_path, "r") as f:
-            halo_hdf5_dataset = f[hdf5_group][halo_id_name]
-            raw_halo_ids = read_slab(halo_hdf5_dataset, slab, self.n_io_chunks, dtype=ID)
+        raw_halo_ids = self.handler.read_slab(hdf5_group, halo_id_name, slab, dtype=ID)
 
         raw_halo_ids -= 1  # shift IDs left to compensate with Octavius sentinel
 
@@ -472,23 +468,19 @@ class TNGReader(GadgetReader):
         Derives the DM mass from header mass table.
         """
         logger.debug("Reading 'dm' masses from header mass table.")
-        with h5py.File(self.snapshot_path, "r") as f:
-            dm_mass_raw = f["Header"].attrs["MassTable"][1]
+        dm_mass_raw = self.handler.read_attributes("Header")["MassTable"][1]
 
         dm_mass = dm_mass_raw * self.unit_conversions["mass"]
 
         if self.subset_indices is not None:
             return np.full(shape=len(self.subset_indices), fill_value=dm_mass, dtype=self._dataset_dtype("mass"))
 
-        slab = self.slabs["dm"]
-        slab_length = slab.stop - slab.start
-        dm_masses = np.full(slab_length, dm_mass, dtype=self._dataset_dtype("mass"))
-        dm_masses = dm_masses[self.masks["dm"]]
+        slab = self.selection.local_slab("dm")
+        mask = self.selection.local_mask("dm")
+        n_particles = slab.stop - slab.start if mask is None else np.count_nonzero(mask)
+        dm_masses = np.full(n_particles, dm_mass, dtype=self._dataset_dtype("mass"))
 
-        if self.maps is not None:
-            dm_masses = redistribute_data(local_data=dm_masses, redistribution_map=self.maps["dm"], comm=self.comm)
-
-        return dm_masses
+        return self.selection.finalise("dm", dm_masses)
 
 
 READER_MAP: dict[str, type[SnapshotReader]] = {

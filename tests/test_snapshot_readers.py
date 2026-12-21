@@ -13,6 +13,7 @@ import pytest
 from octavius.data_management import OctaviusConstants
 from octavius.data_management.conventions import OctaviusConfig
 from octavius.snapshot_io import build_reader
+from octavius.snapshot_io.dataset_selections import SliceSelection
 from octavius.utils.generate_snapshots import generate_simba_snapshot, generate_swift_snapshot, generate_tng_snapshot
 
 CONFIG_PATH = Path(__file__).parent.parent / "octavius" / "config.yaml"
@@ -35,13 +36,7 @@ def read_all(reader, ptype: str, dataset: str) -> np.ndarray:
     """
     Reads a whole dataset through the pipeline read path (one rank, every particle kept).
     """
-    n = reader.particle_counts[ptype]
-    reader.slabs, reader.masks, reader.maps, reader.comm = (
-        {ptype: slice(0, n)},
-        {ptype: np.ones(n, dtype=bool)},
-        None,
-        None,
-    )
+    reader.selection = SliceSelection(slice(0, reader.particle_counts[ptype]))
     return reader.read_dataset(ptype=ptype, dataset=dataset)
 
 

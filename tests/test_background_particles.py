@@ -76,7 +76,7 @@ def test_count_background_particles(tmp_path: Path) -> None:
 
     with h5py.File(snapshot_path, "r+") as f:
         coordinates = f["PartType1/Coordinates"]
-        code_units_per_snapshot_unit = analyser._reader._unit_conversion_factor(dataset="pos", hdf5_dataset=coordinates)
+        code_units_per_snapshot_unit = analyser._reader._unit_conversion_factor("pos", "PartType1", "Coordinates")
         background = f.create_group("PartType2")
         background.create_dataset("Coordinates", data=planted / code_units_per_snapshot_unit)
         for key, value in coordinates.attrs.items():

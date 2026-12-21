@@ -10,12 +10,14 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from mpi4py.MPI import Comm
 
+# default library
+from dataclasses import dataclass
+
 # other packages
 import numpy as np
 
 # internal imports
-from dataclasses import dataclass
-from .._core.datasets import INDEX
+from .datasets import INDEX
 
 # FIXME: alternate way of doing the mini-messages that doesn't require hardcoding stuff like this
 MPI_MAX_COUNT = 2**31 - 1  # MPI counts and displacements are C ints (MPI-4 large counts are not always available)
@@ -72,51 +74,6 @@ def exchange_in_messages(
 
     MPI.Request.Waitall(requests)
     return received_data
-
-
-def build_redistribution_map(
-    halo_to_rank: np.ndarray,
-    slab_halo_ids: np.ndarray,
-    comm: Comm | None,
-) -> tuple[RedistributionMap, np.ndarray]:
-    """
-    Constructs the global RedistributionMap object for a slab of a dataset. Returns:
-
-    - redistribution_map: a RedistributionMap object
-    - mask: mask for the slab to filter sentinel/below min_dm_per_halo haloes
-    """
-    in_halo = (
-        slab_halo_ids != -1
-    )  # even though rank_assignments masks sentinel particles you still read the dataset (so ignore them again)
-    mask = np.zeros(len(slab_halo_ids), dtype=bool)
-    mask[in_halo] = (
-        halo_to_rank[slab_halo_ids[in_halo]] != -1
-    )  # then haloes < min_dm_per_halo also have -1 in the halo_to_rank array
-    owner_ranks = halo_to_rank[slab_halo_ids[mask]]
-
-    if comm is None:  # early return for serial case
-        send_order = np.arange(
-            mask.sum(), dtype=INDEX
-        )  # match dataclass signature (redundant work but the alternative is painful)
-        send_counts = np.array([mask.sum()], dtype=INDEX)
-        rec_counts = send_counts.copy()
-        return RedistributionMap(send_order=send_order, send_counts=send_counts, rec_counts=rec_counts), mask
-
-    send_order = np.argsort(owner_ranks, stable=True)
-    send_counts = np.bincount(
-        owner_ranks, minlength=comm.size
-    )  # minlength arg is for the case where a rank owns no particles in the slab
-    rec_counts = np.empty_like(send_counts)  # MPI malloc
-
-    comm.Alltoall(sendbuf=send_counts, recvbuf=rec_counts)  # Alltoall is high-performance (not alltoall)
-
-    redistribution_map = RedistributionMap(
-        send_order=send_order,
-        send_counts=send_counts,
-        rec_counts=rec_counts,
-    )
-
-    return redistribution_map, mask
 
 
 def redistribute_data(

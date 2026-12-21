@@ -9,7 +9,7 @@ the snapshot itself, so no external catalogue is required.
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from ..data_management import SnapshotReader
+    from ..snapshot_io import SnapshotReader
     from mpi4py.MPI import Comm
 
 # default libraries
@@ -22,7 +22,7 @@ import numpy as np
 # internal imports
 from .halo_data_structures import HaloSource, HaloAssignments, SubhaloInformation, distribute_ids
 from ..halo_finding import find_fof_haloes, find_fof_haloes_serial
-from ..data_management.snapshot_readers_base import HALO_ID_PROVENANCE
+from ..snapshot_io.snapshot_readers_base import HALO_ID_PROVENANCE
 from ..log import get_logger
 from ..version import __version__
 from .._core.datasets import ID

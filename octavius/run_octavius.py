@@ -10,7 +10,8 @@ from typing import TYPE_CHECKING, Generator
 
 if TYPE_CHECKING:
     from mpi4py import MPI
-    from .data_management import SnapshotReader, RankPackedData
+    from .data_management import RankPackedData
+    from .snapshot_io import SnapshotReader
     from .external_halo_sources import SubhaloInformation
     from ._core.mpi import RedistributionMap
 
@@ -40,7 +41,6 @@ from .data_management import (
     Internals,
     OctaviusConstants,
     OctaviusConfig,
-    build_reader,
     build_galaxy_store,
     build_halo_store,
     build_particle_stores,
@@ -61,6 +61,7 @@ from .data_management import (
     write_catalogue,
     write_catalogue_headers,
 )
+from .snapshot_io import build_reader
 from .external_halo_sources import (
     HaloAssignments,
     build_halo_source,

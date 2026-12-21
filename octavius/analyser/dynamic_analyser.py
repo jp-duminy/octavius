@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ..utils.loader import OctaviusCatalogue, GroupCollection
-    from ..data_management import SnapshotReader
+    from ..snapshot_io import SnapshotReader
     from ..xray import XrayGas
     from ..xray.moxha.observations import Observation
     from ..sz import SZMaps
@@ -38,8 +38,8 @@ from ..data_management import (
     GroupStore,
     OctaviusConfig,
     OctaviusConstants,
-    build_reader,
 )
+from ..snapshot_io import build_reader
 from ..data_management.pipeline_management import load_internals, Internals, PipelineStage, stage_optional_columns
 
 from .._core.arithmetic import guarded_divide

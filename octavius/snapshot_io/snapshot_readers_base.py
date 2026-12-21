@@ -12,7 +12,7 @@ to be easily extended by inheriting a reader and having all the MPI trickery han
 from typing import TYPE_CHECKING, Any, Callable
 
 if TYPE_CHECKING:
-    from .conventions import OctaviusConstants
+    from ..data_management.conventions import OctaviusConstants
     from .._core.mpi import RedistributionMap
     from mpi4py.MPI import Comm
 
@@ -29,13 +29,13 @@ import astropy.units as u
 
 # internal imports
 from .._core.mpi import redistribute_data
-from .parallel_reading import split_slab, generate_read_plan
-from .physics import (
+from ..data_management.parallel_reading import split_slab, generate_read_plan
+from ..data_management.physics import (
     derive_stellar_age,
     calculate_temperature,
     derive_simulation_attributes,
 )
-from .conventions import (
+from ..data_management.conventions import (
     SimulationAttributes,
     gadget_unit_conversion_factor,
 )

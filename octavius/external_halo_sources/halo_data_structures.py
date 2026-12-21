@@ -8,7 +8,8 @@ Internal agnostic halo source infrastructure, for passing to the likewise-agnost
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from ..data_management import SnapshotReader, OctaviusConfig
+    from ..data_management import OctaviusConfig
+    from ..snapshot_io import SnapshotReader
     from mpi4py.MPI import Comm
 
 # default libraries

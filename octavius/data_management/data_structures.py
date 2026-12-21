@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .pipeline_management import Internals
     from ..external_halo_sources import HaloAssignments, SubhaloInformation
-    from .snapshot_readers import SnapshotReader
+    from ..snapshot_io import SnapshotReader
 
 # default libraries
 from dataclasses import dataclass

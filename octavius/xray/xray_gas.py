@@ -9,7 +9,7 @@ by moxha (with yt, pyXSIM and SOXS), which is only imported when they are reques
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ..data_management import SnapshotReader
+    from ..snapshot_io import SnapshotReader
 
 # default libraries
 from dataclasses import dataclass

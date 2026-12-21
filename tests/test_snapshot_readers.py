@@ -12,7 +12,7 @@ import pytest
 
 from octavius.data_management import OctaviusConstants
 from octavius.data_management.conventions import OctaviusConfig
-from octavius.data_management.snapshot_readers import build_reader
+from octavius.snapshot_io import build_reader
 from octavius.utils.generate_snapshots import generate_simba_snapshot, generate_swift_snapshot, generate_tng_snapshot
 
 CONFIG_PATH = Path(__file__).parent.parent / "octavius" / "config.yaml"

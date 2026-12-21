@@ -16,7 +16,7 @@ bespoke treatments here and there with overrides and such.
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .conventions import OctaviusConstants, OctaviusConfig, SimulationAttributes
+    from ..data_management.conventions import OctaviusConstants, OctaviusConfig, SimulationAttributes
 
 # default libraries
 from dataclasses import replace
@@ -29,8 +29,8 @@ import numpy as np
 # internal imports
 from .._core.datasets import ID
 from .._core.mpi import redistribute_data
-from .parallel_reading import split_slab
-from .physics import (
+from ..data_management.parallel_reading import split_slab
+from ..data_management.physics import (
     TNGConstants,
     calculate_temperature,
     calculate_tng_x_neutral,

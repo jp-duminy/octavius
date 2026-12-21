@@ -19,7 +19,7 @@ loadtxt is hard-coded to the structure of an AHF catalogue, and the structure of
 from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
-    from ..data_management import SnapshotReader
+    from ..snapshot_io import SnapshotReader
     from mpi4py.MPI import Comm
 
 # default libraries

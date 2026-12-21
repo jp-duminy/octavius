@@ -16,10 +16,6 @@ from .data_structures import (
     build_halo_store as build_halo_store,
     build_particle_stores as build_particle_stores,
 )
-from .snapshot_readers import (
-    SnapshotReader as SnapshotReader,
-    build_reader as build_reader,
-)
 from .pipeline_management import (
     PipelineStage as PipelineStage,
     Internals as Internals,

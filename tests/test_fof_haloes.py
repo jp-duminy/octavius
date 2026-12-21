@@ -18,7 +18,7 @@ from scipy.spatial import KDTree
 
 from octavius.data_management import OctaviusConstants
 from octavius.data_management.conventions import OctaviusConfig
-from octavius.data_management.snapshot_readers import build_reader
+from octavius.snapshot_io import build_reader
 from octavius.external_halo_sources.halo_data_structures import SnapshotHaloSource, build_halo_source
 from octavius.halo_finding.find_haloes import find_fof_haloes_serial
 from octavius.run_octavius import analyse_snapshot

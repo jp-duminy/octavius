@@ -27,9 +27,9 @@ import h5py
 import numpy as np
 
 # internal imports
+from .io_handler import read_rows
 from .._core.datasets import ID
 from .._core.mpi import redistribute_data
-from ..data_management.parallel_reading import split_slab
 from ..data_management.physics import (
     TNGConstants,
     calculate_temperature,
@@ -238,16 +238,9 @@ class SimbaReader(GadgetReader):
         if slab.start is None:  # SnapshotHaloSource calls this without slab arg
             slab = slice(0, self.particle_counts[ptype])
 
-        slab_length = slab.stop - slab.start
-
         with h5py.File(self.snapshot_path, "r") as f:
             halo_hdf5_dataset = f[hdf5_group][halo_id_name]
-            raw_halo_ids = np.empty(shape=slab_length, dtype=halo_hdf5_dataset.dtype)
-
-            for chunk in split_slab(slab, self.n_io_chunks):
-                offset = chunk.start - slab.start
-                chunk_length = chunk.stop - chunk.start
-                raw_halo_ids[offset : offset + chunk_length] = halo_hdf5_dataset[chunk]
+            raw_halo_ids = read_rows(halo_hdf5_dataset, slab, self.n_io_chunks, dtype=ID)
 
             raw_halo_ids = raw_halo_ids.astype(ID, copy=False)  # change dtype here otherwise you get int overflow
 

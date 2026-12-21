@@ -28,6 +28,7 @@ from astropy.cosmology import FlatLambdaCDM, Flatw0waCDM
 import astropy.units as u
 
 # internal imports
+from .io_handler import read_rows
 from .._core.mpi import redistribute_data
 from ..data_management.parallel_reading import split_slab, generate_read_plan
 from ..data_management.physics import (
@@ -227,31 +228,16 @@ class SnapshotReader(ABC):
 
         # pipeline read path (optional MPI, chunked/slab reads with redistribution)
         slab = self.slabs[ptype]
-        slab_length = slab.stop - slab.start
 
         with h5py.File(self.snapshot_path, "r") as f:
             hdf5_dataset = f[hdf5_group][hdf5_name]
             conversion_factor = self._unit_conversion_factor(dataset=dataset, hdf5_dataset=hdf5_dataset)
 
-            if dataset in self.column_indices:  # for metallicity columns
-                col_idx = self.column_indices[dataset]
-                raw_array = np.empty(slab_length, dtype=hdf5_dataset.dtype)
+            column_index = self.column_indices.get(dataset)  # for metallicity cols
 
-                for chunk in split_slab(slab, self.n_io_chunks):
-                    offset = chunk.start - slab.start
-                    chunk_length = chunk.stop - chunk.start
-                    raw_array[offset : offset + chunk_length] = hdf5_dataset[chunk, col_idx]
-
-            else:  # read flat for all others
-                full_shape = (slab_length,) + hdf5_dataset.shape[
-                    1:
-                ]  # this returns () if flat and tuple addition handles it (shape needed for 3d columns)
-                raw_array = np.empty(full_shape, dtype=hdf5_dataset.dtype)
-
-                for chunk in split_slab(slab, self.n_io_chunks):
-                    offset = chunk.start - slab.start
-                    chunk_length = chunk.stop - chunk.start
-                    raw_array[offset : offset + chunk_length] = hdf5_dataset[chunk]
+            raw_array = read_rows(
+                hdf5_dataset, slab, self.n_io_chunks, column=column_index, dtype=self._dataset_dtype(dataset)
+            )
 
             filtered_array = raw_array[self.masks[ptype]]
 
@@ -334,10 +320,7 @@ class SnapshotReader(ABC):
             conversion_factor = self._unit_conversion_factor(dataset=dataset, hdf5_dataset=hdf5_dataset)
             if slab is None:
                 slab = slice(0, hdf5_dataset.shape[0])
-            values = np.empty((slab.stop - slab.start,) + hdf5_dataset.shape[1:], dtype=hdf5_dataset.dtype)
-
-            for chunk in split_slab(slab, self.n_io_chunks):
-                values[chunk.start - slab.start : chunk.stop - slab.start] = hdf5_dataset[chunk]
+            values = read_rows(hdf5_dataset, slab, self.n_io_chunks, dtype=self._dataset_dtype(dataset))
 
         return self._convert_units(dataset=dataset, values=values, conversion_factor=conversion_factor)
 
@@ -355,9 +338,8 @@ class SnapshotReader(ABC):
 
             hdf5_dataset = f[hdf5_group][hdf5_name]
             conversion_factor = self._unit_conversion_factor(dataset=dataset, hdf5_dataset=hdf5_dataset)
-            values = np.empty(hdf5_dataset.shape, dtype=hdf5_dataset.dtype)
-            for chunk in split_slab(slice(0, hdf5_dataset.shape[0]), self.n_io_chunks):
-                values[chunk] = hdf5_dataset[chunk]
+            hdf5_shape = slice(0, hdf5_dataset.shape[0])
+            values = read_rows(hdf5_dataset, hdf5_shape, self.n_io_chunks, dtype=self._dataset_dtype(dataset))
 
         return self._convert_units(dataset=dataset, values=values, conversion_factor=conversion_factor)
 
@@ -372,32 +354,21 @@ class SnapshotReader(ABC):
             hdf5_dataset = f[hdf5_group][pid_name]
 
             if self.maps is None:
-                total_length = hdf5_dataset.shape[0]
-                particle_ids = np.empty(total_length, dtype=hdf5_dataset.dtype)
-
-                for chunk in split_slab(slice(0, total_length), self.n_io_chunks):
-                    offset = chunk.start
-                    chunk_length = chunk.stop - chunk.start
-                    particle_ids[offset : offset + chunk_length] = hdf5_dataset[chunk]
+                total_slice = slice(0, hdf5_dataset.shape[0])
+                particle_ids = read_rows(hdf5_dataset, total_slice, self.n_io_chunks, dtype=ID)
 
                 result = particle_ids
 
             else:
                 slab = self.slabs[ptype]
-                slab_length = slab.stop - slab.start
-                particle_ids = np.empty(slab_length, dtype=hdf5_dataset.dtype)
-
-                for chunk in split_slab(slab, self.n_io_chunks):
-                    offset = chunk.start - slab.start
-                    chunk_length = chunk.stop - chunk.start
-                    particle_ids[offset : offset + chunk_length] = hdf5_dataset[chunk]
+                particle_ids = read_rows(hdf5_dataset, slab, self.n_io_chunks, dtype=ID)
 
                 filtered_particle_ids = particle_ids[self.masks[ptype]]
                 result = redistribute_data(
                     local_data=filtered_particle_ids, redistribution_map=self.maps[ptype], comm=self.comm
                 )
 
-        return result.astype(ID)
+        return result.astype(ID, copy=False)
 
     def _convert_units(self, dataset: str, values: np.ndarray, conversion_factor: float) -> np.ndarray:
         """
@@ -678,18 +649,9 @@ class SwiftReader(SnapshotReader):
         if slab.start is None:  # SnapshotHaloSource calls this without slab arg
             slab = slice(0, self.particle_counts[ptype])
 
-        slab_length = slab.stop - slab.start
-
         with h5py.File(self.snapshot_path, "r") as f:
             halo_hdf5_dataset = f[hdf5_group][halo_id_name]
-            raw_halo_ids = np.empty(shape=slab_length, dtype=halo_hdf5_dataset.dtype)
-
-            for chunk in split_slab(slab, self.n_io_chunks):
-                offset = chunk.start - slab.start
-                chunk_length = chunk.stop - chunk.start
-                raw_halo_ids[offset : offset + chunk_length] = halo_hdf5_dataset[chunk]
-
-            raw_halo_ids = raw_halo_ids.astype(ID, copy=False)
+            raw_halo_ids = read_rows(halo_hdf5_dataset, slab, self.n_io_chunks, dtype=ID)
 
         sentinel_mask = raw_halo_ids == SWIFT_NO_GROUP  # int32 max value (as for why they do this? I have no idea)
         raw_halo_ids -= 1  # SWIFT is also 1-indexed

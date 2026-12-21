@@ -9,7 +9,7 @@ config params, alleviating some of the expensive cost of running the full pipeli
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .loader import OctaviusCatalogue, GroupCollection
+    from ..utils.loader import OctaviusCatalogue, GroupCollection
     from ..data_management import SnapshotReader
     from ..xray import XrayGas
     from ..xray.moxha.observations import Observation

@@ -20,7 +20,7 @@ import h5py
 from octavius.run_octavius import analyse_snapshot, generate_config
 from octavius.data_management.conventions import OctaviusConfig
 from octavius.utils.generate_snapshots import generate_simba_snapshot, generate_swift_snapshot, generate_tng_snapshot
-from octavius.utils.dynamic_analyser import build_analyser, OctaviusAnalyser
+from octavius.analyser.dynamic_analyser import build_analyser, OctaviusAnalyser
 from octavius.utils.loader import load_catalogue, OctaviusCatalogue
 
 CONFIG_PATH = Path(__file__).parent.parent / "octavius" / "config.yaml"

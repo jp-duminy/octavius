@@ -33,7 +33,8 @@ from .output_validation import (
     validate_mass_budget,
     check_for_nans,
 )
-from octavius.utils import build_analyser, load_catalogue
+from octavius.utils import load_catalogue
+from octavius.analyser import build_analyser
 
 CONFIG_PATH = Path(__file__).parent.parent.parent / "config.yaml"
 INTERNALS_PATH = Path(__file__).parent.parent.parent / "octavius" / "internals.yaml"

@@ -124,6 +124,8 @@ class SnapshotReader(ABC):
                 shape = self.handler.dataset_shape(hdf5_group, self.element_dataset)
                 return shape[1] if len(shape) == 2 else 0
 
+        return 0
+
     @property
     def available_elements(self) -> list[str]:
         """

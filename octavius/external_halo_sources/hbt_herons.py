@@ -163,7 +163,7 @@ class HeronsHaloSource(HaloSource):
         for (
             ptype
         ) in ptypes:  # to sort the ids we first need all ptypes present to cover all HaloIDs to avoid desync issues
-            snapshot_pids = self.reader.read_particle_ids(ptype=ptype)
+            snapshot_pids = self.reader.read_particle_ids(ptype=ptype, selection=slice(None))
 
             ptype_field_ids, ptype_sub_ids = match_herons_particle_ids(
                 snapshot_pids=snapshot_pids,

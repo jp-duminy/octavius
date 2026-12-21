@@ -63,7 +63,7 @@ class FOFHaloSource(HaloSource):
         attached = self._start(ptypes)
 
         t_start = perf_counter()
-        dm_pos = self.reader.read_full_dataset(ptype="dm", dataset="pos")
+        dm_pos = self.reader.read_dataset(ptype="dm", dataset="pos", selection=slice(None))
         t_read_dm = perf_counter() - t_start
 
         baryon_pos = _LazyPositions(reader=self.reader, ptypes=attached)
@@ -99,7 +99,7 @@ class FOFHaloSource(HaloSource):
         attached = self._start(ptypes)
 
         t_start = perf_counter()
-        dm_pos = self.reader.read_full_dataset(ptype="dm", dataset="pos", slab=slabs["dm"])
+        dm_pos = self.reader.read_dataset(ptype="dm", dataset="pos", selection=slabs["dm"])
         t_read_dm = perf_counter() - t_start
 
         baryon_pos = _LazyPositions(reader=self.reader, ptypes=attached, slabs=slabs)
@@ -248,8 +248,8 @@ class _LazyPositions(Mapping):
 
     def __getitem__(self, ptype: str) -> np.ndarray:
         t0 = perf_counter()
-        slab = None if self.slabs is None else self.slabs[ptype]
-        pos = self.reader.read_full_dataset(ptype=ptype, dataset="pos", slab=slab)
+        slab = slice(None) if self.slabs is None else self.slabs[ptype]
+        pos = self.reader.read_dataset(ptype=ptype, dataset="pos", selection=slab)
         self.read_time += perf_counter() - t0
         return pos
 

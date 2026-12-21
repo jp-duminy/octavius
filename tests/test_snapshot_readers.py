@@ -13,7 +13,6 @@ import pytest
 from octavius.data_management import OctaviusConstants
 from octavius.data_management.conventions import OctaviusConfig
 from octavius.snapshot_io import build_reader
-from octavius.snapshot_io.dataset_selections import SliceSelection
 from octavius.utils.generate_snapshots import generate_simba_snapshot, generate_swift_snapshot, generate_tng_snapshot
 
 CONFIG_PATH = Path(__file__).parent.parent / "octavius" / "config.yaml"
@@ -36,8 +35,7 @@ def read_all(reader, ptype: str, dataset: str) -> np.ndarray:
     """
     Reads a whole dataset through the pipeline read path (one rank, every particle kept).
     """
-    reader.selection = SliceSelection(slice(0, reader.particle_counts[ptype]))
-    return reader.read_dataset(ptype=ptype, dataset=dataset)
+    return reader.read_dataset(ptype, dataset, slice(None))
 
 
 def test_swift_negative_sfrs_are_zeroed(tmp_path: Path) -> None:

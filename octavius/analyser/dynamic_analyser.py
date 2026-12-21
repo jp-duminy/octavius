@@ -40,6 +40,7 @@ from ..data_management import (
     OctaviusConstants,
 )
 from ..snapshot_io import build_reader
+from ..snapshot_io.dataset_selections import IndexSelection
 from ..data_management.pipeline_management import load_internals, Internals, PipelineStage, stage_optional_columns
 
 from .._core.arithmetic import guarded_divide
@@ -1060,10 +1061,8 @@ class OctaviusAnalyser:
         # reads need strictly increasing indices; inclusive groups (e.g. a halo and its subhalo) can share particles
         unique_indices, inverse = np.unique(particle_indices, return_inverse=True)
 
-        column_data = self._reader.read_requested_columns(
-            ptype=ptype,
-            datasets=columns,
-            sorted_snapshot_indices=unique_indices,
+        column_data = self._reader.read_datasets(
+            ptype=ptype, datasets=columns, selection=IndexSelection(unique_indices)
         )
 
         # then map back to group order (necessary for sorted_idx in pipeline stages)

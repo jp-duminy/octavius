@@ -152,7 +152,7 @@ class AHFHaloSource(HaloSource):
         subhalo_assignments: dict[str, np.ndarray] = {}
 
         for ptype in ptypes:
-            snapshot_pids = self.reader.read_particle_ids(ptype=ptype)
+            snapshot_pids = self.reader.read_particle_ids(ptype=ptype, selection=slice(None))
 
             positional_hids, positional_subhids = match_ahf_particle_ids(
                 snapshot_pids=snapshot_pids,

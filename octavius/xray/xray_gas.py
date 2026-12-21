@@ -22,6 +22,7 @@ from numba import njit, prange
 from .._core import DATASET_REGISTRY
 from .._core.elements import element_fraction_name
 from ..data_management.parallel_reading import split_slab
+from ..snapshot_io.dataset_selections import IndexSelection
 from .._core.pbcs import unwrap_positions
 from ..log import get_logger
 
@@ -110,7 +111,7 @@ def find_particles_within_radius(reader: SnapshotReader, ptype: str, centre: np.
 
     found = []
     for slab in split_slab(slice(0, n_particles), n_slabs):
-        positions = reader.read_full_dataset(ptype=ptype, dataset="pos", slab=slab)
+        positions = reader.read_dataset(ptype=ptype, dataset="pos", selection=slab)
         within = _flag_within_radius(positions=positions, centre=centre, radius=radius, boxsize=boxsize)
         found.append(slab.start + np.flatnonzero(within))
 
@@ -142,7 +143,7 @@ def read_physical_columns(
     """
     scale_factor = reader.simulation_attributes.scale_factor
 
-    data = reader.read_requested_columns(ptype=ptype, datasets=columns, sorted_snapshot_indices=snapshot_indices)
+    data = reader.read_datasets(ptype=ptype, datasets=columns, selection=IndexSelection(snapshot_indices))
 
     unwrap_positions(positions=data["pos"], centre=centre, boxsize=reader.simulation_attributes.boxsize)
 

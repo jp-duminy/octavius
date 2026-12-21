@@ -62,6 +62,7 @@ from .data_management import (
     write_catalogue_headers,
 )
 from .snapshot_io import build_reader
+from .snapshot_io.dataset_selections import RankSelection, build_rank_selection
 from .external_halo_sources import (
     HaloAssignments,
     build_halo_source,
@@ -212,6 +213,7 @@ def execute_pipeline(
     reader: SnapshotReader,
     halo_assignments: HaloAssignments,
     global_subhalo_info: SubhaloInformation,
+    selection: RankSelection,
     timings: dict[str, float],
 ) -> RankPackedData:
     """
@@ -234,7 +236,11 @@ def execute_pipeline(
     if config.stages.get("find_galaxies", True):
         with timer("Load FOF6D columns", timings=timings):
             load_stage_columns(
-                particles=particles, reader=reader, stage=internals.stages["find_galaxies"], config=config
+                particles=particles,
+                reader=reader,
+                stage=internals.stages["find_galaxies"],
+                config=config,
+                selection=selection,
             )
         with timer("Find Galaxies", timings=timings):
             fof6d_result = find_galaxies(particles=particles, simulation=sim, config=config, constants=constants)
@@ -296,15 +302,12 @@ def execute_pipeline(
 
     for stage_idx, stage in enumerate(ordered_stages):
         with timer(f"Load {stage.name} data", timings=timings):
-            load_stage_columns(particles=particles, reader=reader, stage=stage, config=config)
+            load_stage_columns(particles=particles, reader=reader, stage=stage, config=config, selection=selection)
         with timer(f"Run {stage.name}", timings=timings):
             stage_dispatch[stage.name](simulation_data=simulation_data, config=config)
         release_stage_columns(particles=particles, current_idx=stage_idx, ordered_stages=ordered_stages)
 
-    if reader.global_indices is not None:
-        particle_indices = reader.global_indices
-    else:
-        particle_indices = {ptype: np.arange(len(particles[ptype]), dtype=INDEX) for ptype in particles}
+    particle_indices = selection.global_indices
 
     with timer("Save data", timings=timings):
         membership_arrays = construct_membership_arrays(
@@ -476,9 +479,8 @@ def analyse_snapshot(
         original_field_ids=original_halo_ids,
     )
 
-    reader.set_maps(  # store this info on the reader for reading datasets
-        slabs=slabs, masks=masks, maps=maps, comm=comm
-    )
+    # make a selection for for reading datasets
+    selection = build_rank_selection(slabs=slabs, masks=masks, maps=maps, comm=comm)
 
     # readers now know where all the data goes, so clear rank 0's HaloID allocation
     all_halo_assignments = None
@@ -493,6 +495,7 @@ def analyse_snapshot(
         reader=reader,
         halo_assignments=rank_halo_assignments,
         global_subhalo_info=subhalo_info,
+        selection=selection,
         timings=timings,
     )
 

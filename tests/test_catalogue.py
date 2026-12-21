@@ -139,7 +139,7 @@ def test_get_particle_data(mock_catalogue: h5py.File) -> None:
 
     # one galaxy: compare against reading the whole snapshot dataset and indexing it ourselves
     star_mass = analyser.get_particle_data(name="mass", ptype="star", group_index=0)
-    all_star_mass = analyser._reader.read_full_dataset(ptype="star", dataset="mass")
+    all_star_mass = analyser._reader.read_dataset("star", "mass", selection=slice(None))
     snapshot_indices = cat.galaxies.get_particle_indices(ptype="star", group_index=0)
     np.testing.assert_allclose(star_mass, all_star_mass[snapshot_indices])
 

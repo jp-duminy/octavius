@@ -13,8 +13,9 @@ from typing import TYPE_CHECKING, Any, Callable
 
 if TYPE_CHECKING:
     from ..data_management.conventions import OctaviusConstants
-    from .._core.mpi import RedistributionMap
     from mpi4py.MPI import Comm
+    from collections.abc import Iterable
+
 
 # default libraries
 from pathlib import Path
@@ -29,7 +30,6 @@ import astropy.units as u
 
 # internal imports
 from .io_handler import IOHandler
-from .dataset_selections import build_rank_selection
 from .dataset_selections import RankSelection, SliceSelection, IndexSelection
 from ..data_management.parallel_reading import split_slab, generate_read_plan
 from ..data_management.physics import (
@@ -77,9 +77,7 @@ class SnapshotReader(ABC):
         self.n_io_chunks = n_io_chunks  # set from config
         self.precision = precision
         self.handler = IOHandler(snapshot_path=snapshot_path, n_io_chunks=n_io_chunks)
-        self.selection: RankSelection | SliceSelection | None = None  # set_maps() handles
 
-        self.global_indices: dict[str, np.ndarray] | None = None  # instantiate to None so serial path works
         self.simulation_attributes: SimulationAttributes | None = None
 
         self.inverse_ptype_map = {v: k for k, v in self.ptype_map.items()}
@@ -156,39 +154,35 @@ class SnapshotReader(ABC):
 
         return f"'{dataset}' is not available for {ptype} in the snapshot."
 
-    def read_dataset(self, ptype: str, dataset: str, selection: Selection | None = None) -> np.ndarray:
+    def read_datasets(self, ptype: str, datasets: Iterable[str], selection: slice | Selection) -> dict[str, np.ndarray]:
         """
-        Reads a particle dataset from the HDF5 file, returning it as an ndarray converted into
+        Reads particle datasets from the HDF5 file, returning it as an ndarray converted into
         internal code units and appropriate dtype, masked to the rank's allocation.
         """
-        if not self.has_dataset(ptype, dataset):
-            raise KeyError(self.missing_dataset_message(ptype=ptype, dataset=dataset))
+        selection = self._as_selection(ptype, selection)
+        result: dict[str, np.ndarray] = {}
 
-        logger.debug(f"Loading '{dataset}' for {ptype}.")
+        for dataset in sorted(set(datasets)):  # sorted so every rank reads in the same order, otherwise they desync
+            if not self.has_dataset(ptype, dataset):
+                raise KeyError(self.missing_dataset_message(ptype=ptype, dataset=dataset))
 
-        selection = self.selection if selection is None else selection  # until callers pass it
+            logger.debug(f"Loading '{dataset}' for {ptype}.")
 
-        if (ptype, dataset) in self.derived_columns:
-            values = self.derived_columns[ptype, dataset](ptype, selection).astype(
-                self._dataset_dtype(dataset), copy=False
-            )
-        else:
-            values = self._read_local(ptype, dataset, selection)
+            if (ptype, dataset) in self.derived_columns:
+                values = self.derived_columns[ptype, dataset](ptype, selection)
+                values = values.astype(self._dataset_dtype(dataset), copy=False)
+            else:
+                values = self._read_local(ptype, dataset, selection)
 
-        return selection.finalise(ptype, values)
+            result[dataset] = selection.finalise(ptype, values)
 
-    def read_requested_columns(
-        self,
-        ptype: str,
-        datasets: list[str],
-        sorted_snapshot_indices: np.ndarray,
-    ) -> dict[str, np.ndarray]:
+        return result
+
+    def read_dataset(self, ptype: str, dataset: str, selection: slice | Selection) -> np.ndarray:
         """
-        Reads requested datasets for a stage.
+        (see read_datasets()) only reads one dataset.
         """
-        selection = IndexSelection(sorted_snapshot_indices)
-
-        return {dataset: self.read_dataset(ptype, dataset, selection) for dataset in datasets}
+        return self.read_datasets(ptype, [dataset], selection)[dataset]
 
     def _read_local(self, ptype: str, dataset: str, selection: Selection) -> np.ndarray:
         """
@@ -235,29 +229,18 @@ class SnapshotReader(ABC):
 
         return values
 
-    def _slice_selection(self, ptype: str, slab: slice = slice(None)) -> SliceSelection:
+    def _as_selection(self, ptype: str, selection: slice | Selection) -> Selection:
         """
         Wraps a slab of a ptype's particles as a SliceSelection, filling in a missing start or stop.
         """
-        start, stop, step = slab.indices(self.particle_counts[ptype])
+        if not isinstance(selection, slice):
+            return selection
+
+        start, stop, step = selection.indices(self.particle_counts[ptype])
         if step != 1:
             raise ValueError(f"Snapshot reads need to be contiguous slices (passed a step of {step}).")
 
         return SliceSelection(slice(start, stop))
-
-    def set_maps(
-        self,
-        slabs: dict[str, slice],
-        masks: dict[str, np.ndarray],
-        maps: dict[str, RedistributionMap],
-        comm: Comm | None,
-    ) -> None:
-        """
-        Sets the per-rank slabs (which part of the dataset it reads); the masks (for the haloes which belong to it);
-        the maps (to know where other haloes belong); and the COMM_WORLD object (for MPI)
-        """
-        self.selection = build_rank_selection(slabs=slabs, masks=masks, maps=maps, comm=comm)
-        self.global_indices = self.selection.global_indices
 
     def has_dataset(self, ptype: str, dataset: str) -> bool:
         """
@@ -289,15 +272,6 @@ class SnapshotReader(ABC):
         with h5py.File(self.snapshot_path) as f:
             return [pt for raw, pt in self.ptype_map.items() if raw in f and len(f[raw]) > 0]
 
-    def read_full_dataset(self, ptype: str, dataset: str, slab: slice | None = None) -> np.ndarray:
-        """
-        For reading a full dataset without slabs/masks/redistribution. This is for the 3D FOF halo finder. Can
-        either do everything or, if passing `slab`, does the contiguous slice.
-        """
-        selection = self._slice_selection(ptype, slice(None) if slab is None else slab)
-
-        return self.read_dataset(ptype, dataset, selection)
-
     def read_unmapped_dataset(self, hdf5_group: str, dataset: str) -> np.ndarray:
         """
         For a particle group type not mapped to an Octavius ptype, reads the whole dataset into the internal code
@@ -314,11 +288,11 @@ class SnapshotReader(ABC):
 
         return self._convert_units(dataset=dataset, values=values, conversion_factor=conversion_factor)
 
-    def read_particle_ids(self, ptype: str) -> np.ndarray:
+    def read_particle_ids(self, ptype: str, selection: Selection | None = None) -> np.ndarray:
         """
         Reads the snapshot particle IDs for the specified ptype. Returns an array of IDs.
         """
-        selection = self._slice_selection(ptype) if self.selection is None else self.selection
+        selection = selection = self._as_selection(ptype, selection)
 
         particle_ids = self.handler.read_slab(
             self.inverse_ptype_map[ptype], self.id_map["particle_id"], selection.local_slab(ptype), dtype=ID

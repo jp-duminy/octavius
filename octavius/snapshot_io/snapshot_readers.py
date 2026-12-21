@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ..data_management.conventions import OctaviusConstants, OctaviusConfig, SimulationAttributes
+    from collections.abc import Iterable
 
 # default libraries
 from dataclasses import replace
@@ -371,17 +372,13 @@ class TNGReader(GadgetReader):
         ptype, slab = ptype, slab
         raise ValueError("Snapshot halo IDs do not exist in TNG snapshots.")
 
-    def read_requested_columns(
-        self,
-        ptype: str,
-        datasets: list[str],
-        sorted_snapshot_indices: np.ndarray,
-    ) -> dict[str, np.ndarray]:
+    def read_datasets(self, ptype: str, datasets: Iterable[str], selection: slice | Selection) -> dict[str, np.ndarray]:
         """
-        Reimplemented to clear the hydrogen cache.
+        Overrides to use the cache.
         """
-        result = super().read_requested_columns(ptype, datasets, sorted_snapshot_indices)
-        self._hydrogen_cache = None  # clear the hydrogen cache
+        self._hydrogen_cache = None
+        result = super().read_datasets(ptype, datasets, selection)
+        self._hydrogen_cache = None
 
         return result
 

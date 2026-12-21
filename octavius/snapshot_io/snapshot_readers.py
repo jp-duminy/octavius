@@ -27,7 +27,7 @@ import h5py
 import numpy as np
 
 # internal imports
-from .io_handler import read_rows
+from .io_handler import read_slab
 from .._core.datasets import ID
 from .._core.mpi import redistribute_data
 from ..data_management.physics import (
@@ -240,7 +240,7 @@ class SimbaReader(GadgetReader):
 
         with h5py.File(self.snapshot_path, "r") as f:
             halo_hdf5_dataset = f[hdf5_group][halo_id_name]
-            raw_halo_ids = read_rows(halo_hdf5_dataset, slab, self.n_io_chunks, dtype=ID)
+            raw_halo_ids = read_slab(halo_hdf5_dataset, slab, self.n_io_chunks, dtype=ID)
 
         raw_halo_ids -= 1  # shift IDs left to compensate with Octavius sentinel
 

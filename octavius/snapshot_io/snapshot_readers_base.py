@@ -167,10 +167,10 @@ class SnapshotReader(ABC):
 
             if (ptype, dataset) in self.derived_columns:
                 values = self.derived_columns[ptype, dataset](ptype, selection)
-                values = values.astype(self._dataset_dtype(dataset), copy=False)
             else:
                 values = self._read_local(ptype, dataset, selection)
 
+            values = values.astype(self._dataset_dtype(dataset), copy=False)
             result[dataset] = selection.finalise(ptype, values)
 
         return result

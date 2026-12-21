@@ -10,8 +10,9 @@ from typing import TYPE_CHECKING, Generator
 
 if TYPE_CHECKING:
     from mpi4py import MPI
-    from .data_management import SnapshotReader, RankPackedData, RedistributionMap
+    from .data_management import SnapshotReader, RankPackedData
     from .external_halo_sources import SubhaloInformation
+    from ._core.mpi import RedistributionMap
 
 # default libraries
 from pathlib import Path
@@ -53,7 +54,6 @@ from .data_management import (
     assign_haloes_to_ranks,
     reduce_halo_member_counts,
     generate_slabs,
-    redistribute_data,
     assign_local_subhaloes,
     construct_membership_arrays,
     pack_rank_data,
@@ -81,6 +81,7 @@ from .log import configure_logger, get_logger, clean_logs, instantiation_message
 from .utils import repack_catalogue
 from .version import __version__
 from ._core.datasets import ID, INDEX
+from ._core.mpi import redistribute_data
 
 # internal filepaths
 CONFIG_PATH = Path(__file__).parent / "config.yaml"  # development config

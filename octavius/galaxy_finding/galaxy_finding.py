@@ -22,7 +22,7 @@ import numpy as np
 from .fof6d_algorithm import dispatch_fof6d
 from .._core import DATASET_REGISTRY
 from ..data_management import OctaviusConfig
-from ..utils import unwrap_positions
+from .._core.pbcs import unwrap_positions
 from ..log import get_logger
 from .._core.datasets import ID, INDEX, MEMBERS, PTYPE_CODE
 

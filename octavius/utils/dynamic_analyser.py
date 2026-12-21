@@ -42,7 +42,7 @@ from ..data_management import (
 )
 from ..data_management.pipeline_management import load_internals, Internals, PipelineStage, stage_optional_columns
 
-from .helpers import guarded_divide
+from .._core.arithmetic import guarded_divide
 from ..log import get_logger, configure_logger
 
 INTERNALS_FILEPATH = Path(__file__).parent.parent / "internals.yaml"

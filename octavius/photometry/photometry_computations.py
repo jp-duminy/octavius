@@ -26,7 +26,7 @@ from .photometry_helpers import (
     DustData,
     PhotometryConstants,
 )
-from ..utils import unwrap_positions
+from .._core.pbcs import unwrap_positions
 from .._core.datasets import INDEX, MEMBERS
 
 MAGNITUDE_TO_OPTICAL_DEPTH = 0.4 * np.log(10.0)  # tau = 0.921 A, for an extinction A in magnitudes

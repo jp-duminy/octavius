@@ -42,7 +42,7 @@ import numpy as np
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
-from ..data_management.parallel_reading import RedistributionMap, redistribute_data
+from .._core.mpi import RedistributionMap, redistribute_data
 from ..log import get_logger
 from .fof_halo_algorithm import (
     STENCIL_REACH,

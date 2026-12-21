@@ -33,7 +33,7 @@ import numpy as np
 
 # internal imports
 from .._core.datasets import INDEX, MEMBERS
-from .parallel_reading import RedistributionMap, redistribute_data
+from .._core.mpi import redistribute_data, RedistributionMap
 from ..data_management.csr import build_group_csr, propagate_membership_csr
 from ..log import get_logger
 

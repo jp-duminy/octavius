@@ -28,7 +28,8 @@ import numpy as np
 
 # internal imports
 from .._core.datasets import ID
-from .parallel_reading import redistribute_data, split_slab
+from .._core.mpi import redistribute_data
+from .parallel_reading import split_slab
 from .physics import (
     TNGConstants,
     calculate_temperature,

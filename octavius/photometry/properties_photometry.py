@@ -41,7 +41,7 @@ from .photometry_helpers import (
 from .photometry_tables import read_photometry_table
 from .grain_optics import grain_bin_materials, grain_opacities
 from .photometry_computations import compute_photometric_properties
-from ..utils import guarded_divide
+from .._core.arithmetic import guarded_divide
 from ..log import get_logger
 from .._core.datasets import INDEX
 

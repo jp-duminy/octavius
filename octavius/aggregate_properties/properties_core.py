@@ -47,7 +47,7 @@ from .aggregate_helpers import (
     max_value_per_group,
 )
 
-from ..utils import guarded_divide, guarded_arcsin
+from .._core.arithmetic import guarded_arcsin, guarded_divide
 
 from ..data_management import (
     build_group_csr,

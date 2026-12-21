@@ -22,7 +22,7 @@ from numba import njit, prange
 from .._core import DATASET_REGISTRY
 from .._core.elements import element_fraction_name
 from ..data_management.parallel_reading import split_slab
-from ..utils.helpers import unwrap_positions
+from .._core.pbcs import unwrap_positions
 from ..log import get_logger
 
 logger = get_logger()

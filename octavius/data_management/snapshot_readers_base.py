@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 if TYPE_CHECKING:
     from .conventions import OctaviusConstants
-    from .parallel_reading import RedistributionMap
+    from .._core.mpi import RedistributionMap
     from mpi4py.MPI import Comm
 
 # default libraries
@@ -28,7 +28,8 @@ from astropy.cosmology import FlatLambdaCDM, Flatw0waCDM
 import astropy.units as u
 
 # internal imports
-from .parallel_reading import redistribute_data, split_slab, generate_read_plan
+from .._core.mpi import redistribute_data
+from .parallel_reading import split_slab, generate_read_plan
 from .physics import (
     derive_stellar_age,
     calculate_temperature,

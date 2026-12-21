@@ -9,12 +9,14 @@ Usage: mpirun -n <ranks> python -m tests.fof_mpi_worker [--force-messages] <link
 
 """
 
+# FIXME: cleanup
+
 import sys
 
 import numpy as np
 from mpi4py import MPI
 
-from octavius.data_management import parallel_reading
+from octavius._core import mpi
 from octavius.galaxy_finding.fof_halo_algorithm import find_fof_haloes
 from octavius.galaxy_finding.fof_halo_mpi import find_fof_haloes_mpi
 from tests.test_fof_haloes import BOXSIZE, SEED, make_clustered_positions
@@ -30,8 +32,8 @@ def main() -> None:
     args = sys.argv[1:]
     if "--force-messages" in args:
         args.remove("--force-messages")
-        parallel_reading.MPI_MAX_COUNT = 0
-        parallel_reading.MAX_MESSAGE_BYTES = 1000  # 41 positions per message
+        mpi.MPI_MAX_COUNT = 0
+        mpi.MAX_MESSAGE_BYTES = 1000  # 41 positions per message
     rng = np.random.default_rng(SEED)
     dm_pos = make_clustered_positions(rng, n_background=20000, n_clusters=40)
     gas_pos = make_clustered_positions(rng, n_background=8000, n_clusters=40) - 0.3  # some fall below 0: wrapped

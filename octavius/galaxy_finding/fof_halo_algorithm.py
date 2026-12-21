@@ -43,7 +43,8 @@ from time import perf_counter
 from numba import get_num_threads, njit, prange
 import numpy as np
 
-from .fof6d_algorithm import find_root, union
+# internal imports
+from .._core.union_find import union, find_root
 
 
 CELLS_PER_LINKING_LENGTH = np.sqrt(3.0)  # cell diagonal <= linking length, so a cell's particles are all linked

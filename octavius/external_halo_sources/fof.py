@@ -21,9 +21,8 @@ import numpy as np
 
 # internal imports
 from .halo_data_structures import HaloSource, HaloAssignments, SubhaloInformation, distribute_ids
-from ..galaxy_finding.fof_halo_algorithm import find_fof_haloes
+from ..halo_finding import find_fof_haloes, find_fof_haloes_serial
 from ..data_management.snapshot_readers_base import HALO_ID_PROVENANCE
-from ..galaxy_finding.fof_halo_mpi import find_fof_haloes_mpi
 from ..log import get_logger
 from ..version import __version__
 from .._core.datasets import ID
@@ -69,7 +68,7 @@ class FOFHaloSource(HaloSource):
 
         baryon_pos = _LazyPositions(reader=self.reader, ptypes=attached)
         timings: dict[str, float] = {}
-        halo_ids = find_fof_haloes(
+        halo_ids = find_fof_haloes_serial(
             dm_pos=dm_pos,
             boxsize=self.reader.simulation_attributes.boxsize,
             b=self.b,
@@ -105,7 +104,7 @@ class FOFHaloSource(HaloSource):
 
         baryon_pos = _LazyPositions(reader=self.reader, ptypes=attached, slabs=slabs)
         timings: dict[str, float] = {}
-        halo_ids, n_haloes = find_fof_haloes_mpi(
+        halo_ids, n_haloes = find_fof_haloes(
             dm_pos=dm_pos,
             dm_offset=slabs["dm"].start,
             boxsize=self.reader.simulation_attributes.boxsize,

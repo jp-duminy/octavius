@@ -1,6 +1,6 @@
 """
 
-MPI-parallel version of the periodic 3D friends-of-friends halo finder (fof_halo_algorithm.py), for boxes whose
+MPI-parallel version of the periodic 3D friends-of-friends halo finder (halo_algorithm.py), for boxes whose
 particles do not fit on one rank. No rank ever holds more than its share of the box.
 
 The box is decomposed into contiguous slabs of x-planes of the FOF cell grid (domains), one per rank:
@@ -108,7 +108,7 @@ def find_fof_haloes(
     Collective (every rank must call it). Identifies haloes with a periodic 3D friends-of-friends on the DM particles
     spread across ranks, then attaches baryons to the halo of their nearest DM particle within the linking length.
     Returns (halo_ids, n_haloes), where halo_ids is a dict keyed by ptype ("dm" plus every key of baryon_pos) of
-    HaloID arrays aligned with this rank's input arrays. HaloIDs are as in find_fof_haloes().
+    HaloID arrays aligned with this rank's input arrays. HaloIDs are as in find_fof_haloes_serial().
 
     - dm_pos: (N_rank, 3) this rank's DM positions, in the same units as boxsize
     - dm_offset: snapshot index of this rank's first DM particle (its chunks must tile the snapshot in rank order)

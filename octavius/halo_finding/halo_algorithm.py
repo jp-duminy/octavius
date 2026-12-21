@@ -15,7 +15,7 @@ pre-identified haloes to parallelise over, so the whole (periodic) box is linked
    the group containing the lowest snapshot index, so the labels are the same however the box is divided).
 5. Baryons inherit the HaloID of their nearest DM particle within the linking length (as in SWIFT).
 
-fof_halo_mpi.py runs the same kernels on a slab of the box per MPI rank; the kernels therefore take the grid's first
+find_haloes.py runs the same kernels on a slab of the box per MPI rank; the kernels therefore take the grid's first
 x-plane (x_offset) and number of x-planes (n_planes), and only wrap in x when the grid is the whole box (periodic_x).
 
 Optimisations relative to a naïve port of dispatch_fof6d:

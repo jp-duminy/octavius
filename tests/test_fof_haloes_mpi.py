@@ -1,7 +1,6 @@
 """
 
-Tests the MPI-parallel FOF halo finder (find_haloes.py): its domain decomposition, its single-rank behaviour (as run
-by pytest), and exact agreement with the serial finder across several rank counts.
+Tests the FOF halo finder (find_haloes.py).
 
 """
 

@@ -43,6 +43,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
 from .._core.mpi import RedistributionMap, redistribute_data
+from .._core.datasets import INDEX, ID
 from ..log import get_logger
 from .halo_algorithm import (
     STENCIL_REACH,
@@ -139,7 +140,7 @@ def find_fof_haloes(
     del planes
 
     owned_pos = redistribute_data(dm_pos, to_owner, comm)
-    owned_index = redistribute_data(np.arange(dm_offset, dm_offset + len(dm_pos), dtype=np.int64), to_owner, comm)
+    owned_index = redistribute_data(np.arange(dm_offset, dm_offset + len(dm_pos), dtype=INDEX), to_owner, comm)
     n_owned = len(owned_pos)
 
     to_ghost = build_ghost_route(
@@ -173,12 +174,12 @@ def find_fof_haloes(
             periodic_x=domain.periodic_x,
         )
         # parents are in cell order; bring them back to local order (owned first, then ghosts)
-        local_roots = np.empty(n_local, dtype=np.int64)
+        local_roots = np.empty(n_local, dtype=INDEX)
         local_roots[sort_order] = parents
         del parents
     else:
-        sort_order = np.empty(0, dtype=np.int64)
-        local_roots = np.empty(0, dtype=np.int64)
+        sort_order = np.empty(0, dtype=INDEX)
+        local_roots = np.empty(0, dtype=INDEX)
     del local_pos
     timings["linking"] = perf_counter() - t0
 
@@ -227,7 +228,7 @@ def find_fof_haloes(
                 periodic_x=domain.periodic_x,
             )
         else:  # a domain with no DM has nothing to attach to
-            attached = np.full(len(attach_pos), -1, dtype=np.int64)
+            attached = np.full(len(attach_pos), -1, dtype=ID)
 
         halo_ids[ptype] = return_to_sender(attached, to_attach, comm, n_original=len(pos))
     timings["attaching baryons"] = perf_counter() - t0
@@ -246,7 +247,7 @@ def decompose_domains(planes: np.ndarray, n_cells_per_dim: int, comm: Comm) -> D
         n_domains = 1
     min_thickness = 2 * STENCIL_REACH if n_domains == 2 else STENCIL_REACH
 
-    counts = np.bincount(planes, minlength=n_cells_per_dim).astype(np.int64)
+    counts = np.bincount(planes, minlength=n_cells_per_dim).astype(INDEX)
     comm.Allreduce(counts.copy(), counts)  # in place is not portable across MPI implementations
     bounds = balanced_bounds(counts=counts, n_domains=n_domains, min_thickness=min_thickness)
     if comm.rank == 0:
@@ -298,7 +299,7 @@ def balanced_bounds(counts: np.ndarray, n_domains: int, min_thickness: int) -> n
     """
     n_planes = len(counts)
     total = counts.sum()
-    bounds = np.empty(n_domains + 1, dtype=np.int64)
+    bounds = np.empty(n_domains + 1, dtype=INDEX)
     bounds[0], bounds[-1] = 0, n_planes
 
     if total > 0:
@@ -321,7 +322,7 @@ def build_route(destinations: np.ndarray, comm: Comm) -> RedistributionMap:
     Collective. Returns the RedistributionMap sending each particle to the rank in destinations.
     """
     send_order = np.argsort(destinations, kind="stable")
-    send_counts = np.bincount(destinations, minlength=comm.size).astype(np.int64)
+    send_counts = np.bincount(destinations, minlength=comm.size).astype(INDEX)
     rec_counts = np.empty_like(send_counts)
     comm.Alltoall(sendbuf=send_counts, recvbuf=rec_counts)
 
@@ -335,8 +336,8 @@ def build_ghost_route(planes: np.ndarray, domain: Domain, comm: Comm) -> Redistr
     """
     n = domain.n_domains
     if n == 1 or domain.index < 0:
-        send_order = np.empty(0, dtype=np.int64)
-        destinations = np.empty(0, dtype=np.int64)
+        send_order = np.empty(0, dtype=INDEX)
+        destinations = np.empty(0, dtype=INDEX)
     else:
         start, stop = domain.bounds[domain.index], domain.bounds[domain.index + 1]
         to_previous = np.flatnonzero(planes < start + STENCIL_REACH)
@@ -344,12 +345,12 @@ def build_ghost_route(planes: np.ndarray, domain: Domain, comm: Comm) -> Redistr
         previous, following = (domain.index - 1) % n, (domain.index + 1) % n
         send_order = np.concatenate([to_previous, to_next])
         destinations = np.concatenate(
-            [np.full(len(to_previous), previous, dtype=np.int64), np.full(len(to_next), following, dtype=np.int64)]
+            [np.full(len(to_previous), previous, dtype=INDEX), np.full(len(to_next), following, dtype=INDEX)]
         )
         order = np.argsort(destinations, kind="stable")
         send_order, destinations = send_order[order], destinations[order]
 
-    send_counts = np.bincount(destinations, minlength=comm.size).astype(np.int64)
+    send_counts = np.bincount(destinations, minlength=comm.size).astype(INDEX)
     rec_counts = np.empty_like(send_counts)
     comm.Alltoall(sendbuf=send_counts, recvbuf=rec_counts)
 
@@ -362,7 +363,7 @@ def send_back(data: np.ndarray, route: RedistributionMap, comm: Comm) -> np.ndar
     route.send_order on the original sender.
     """
     reverse = RedistributionMap(
-        send_order=np.arange(len(data), dtype=np.int64),  # received data is already grouped by source rank
+        send_order=np.arange(len(data), dtype=INDEX),  # received data is already grouped by source rank
         send_counts=route.rec_counts,
         rec_counts=route.send_counts,
     )
@@ -418,7 +419,7 @@ def label_global_groups(
         merged_keys = merged_roots = None
     merged_keys, merged_roots = comm.bcast((merged_keys, merged_roots), root=0)
 
-    final_keys = key_offset + np.arange(n_local, dtype=np.int64)
+    final_keys = key_offset + np.arange(n_local, dtype=INDEX)
     bridged = np.zeros(n_local, dtype=np.bool_)
     lo, hi = np.searchsorted(merged_keys, [key_offset, key_offset + n_local])
     final_keys[merged_keys[lo:hi] - key_offset] = merged_roots[lo:hi]
@@ -435,7 +436,7 @@ def label_global_groups(
         halo_ids_per_rank = None
     reported_ids = comm.scatter(halo_ids_per_rank, root=0)
 
-    root_ids = np.full(n_local, -1, dtype=np.int64)
+    root_ids = np.full(n_local, -1, dtype=ID)
     root_ids[reported] = reported_ids
     return root_ids[local_roots[:n_owned]]
 
@@ -465,14 +466,14 @@ def rank_haloes(reports: list[tuple[np.ndarray, np.ndarray, np.ndarray]], min_me
     """
     keys = np.concatenate([r[0] for r in reports])
     unique_keys, inverse = np.unique(keys, return_inverse=True)
-    sizes = np.bincount(inverse, weights=np.concatenate([r[1] for r in reports])).astype(np.int64)
-    first_member = np.full(len(unique_keys), np.iinfo(np.int64).max, dtype=np.int64)
+    sizes = np.bincount(inverse, weights=np.concatenate([r[1] for r in reports])).astype(INDEX)
+    first_member = np.full(len(unique_keys), np.iinfo(INDEX).max, dtype=INDEX)
     np.minimum.at(first_member, inverse, np.concatenate([r[2] for r in reports]))
 
     haloes = np.flatnonzero(sizes >= max(min_members, 1))
     haloes = haloes[np.lexsort((first_member[haloes], -sizes[haloes]))]
-    halo_ids = np.full(len(unique_keys), -1, dtype=np.int64)
-    halo_ids[haloes] = np.arange(len(haloes), dtype=np.int64)
+    halo_ids = np.full(len(unique_keys), -1, dtype=ID)
+    halo_ids[haloes] = np.arange(len(haloes), dtype=ID)
 
     splits = np.cumsum([len(r[0]) for r in reports])[:-1]
     return np.split(halo_ids[inverse], splits)
@@ -482,7 +483,7 @@ def _pad(values: np.ndarray, length: int) -> np.ndarray:
     """
     Pads values with int64 max up to length (ghosts have no snapshot index here).
     """
-    out = np.full(length, np.iinfo(np.int64).max, dtype=np.int64)
+    out = np.full(length, np.iinfo(INDEX).max, dtype=INDEX)
     out[: len(values)] = values
     return out
 
@@ -543,7 +544,7 @@ def find_fof_haloes_serial(
     labels_sorted = label_groups(parents=parents, min_members=min_members, tiebreak=sort_order)
     del parents
 
-    halo_ids = {"dm": np.empty(n_dm, dtype=np.int64)}
+    halo_ids = {"dm": np.empty(n_dm, dtype=ID)}
     halo_ids["dm"][sort_order] = labels_sorted
     del sort_order
     timings["linking"] = perf_counter() - t0

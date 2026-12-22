@@ -21,11 +21,18 @@ if TYPE_CHECKING:
     from .snapshot_readers_base import SnapshotReader
     from ..utils.loader import OctaviusCatalogue
 
+# default libraries
+from pathlib import Path
+from datetime import datetime, timezone
+from time import perf_counter
+
 # other packages
+import h5py
 import numpy as np
 
 # internal imports
 from .._core.datasets import ID, INDEX
+from ..data_management.parallel_reading import split_slab
 from ..log import get_logger
 
 logger = get_logger()
@@ -55,6 +62,65 @@ class ParticleOrdering(NamedTuple):
     subhalo_ids: np.ndarray
     halo_starts: np.ndarray
     galaxy_starts: np.ndarray
+
+
+def reorder_snapshot(reader: SnapshotReader, catalogue: OctaviusCatalogue, output_path: Path) -> Path:
+    """
+    Writes a copy of the snapshot to `output_path`, reordering the layout of particles on disc such that they
+    are in contiguous slices corresponding to the haloes/galaxies in the provided `catalogue`.
+
+    Everything will be copied over before the file takes the name of `output_path`, so you can tell if
+    the reorder got interrupted. Everything from the original snapshot is only accessed in read mode.
+    """
+    verify_catalogue_matches(reader=reader, catalogue=catalogue)
+    if output_path.exists():
+        raise FileExistsError(f"{output_path} already exists.")
+
+    logger.info(f"Reordering {reader.snapshot_path.name} by {catalogue._cat.name}.")
+    temporary_path = output_path.with_name(f"{output_path.name}.tmp")
+
+    with h5py.File(reader.snapshot_path, "r") as old_file, h5py.File(temporary_path, "w") as new_file:
+        # copy over the header/metadata, stamp new metadata on and write the hierarchy
+        _copy_attributes(source=old_file, destination=new_file)
+        octavius_group = new_file.create_group(OCTAVIUS_GROUP_NAME)
+        octavius_group.attrs["timestamp"] = datetime.now(timezone.utc).isoformat()
+        octavius_group.attrs["catalogue_name"] = catalogue._cat.name
+        octavius_group.attrs["catalogue_timestamp"] = catalogue.timestamp
+        logger.info("Successfully copied header and metadata.")
+
+        write_hierarchy(octavius_group, catalogue)
+        logger.info("Successfully wrote in the halo/subhalo/galaxy hierarchy.")
+
+        for name in old_file:
+            link = old_file.get(name, getlink=True)  # for handling VDS
+            ptype = reader.ptype_map.get(name)
+
+            # avoid double-writing symlinks
+            if not isinstance(link, h5py.HardLink):
+                new_file[name] = link
+
+            # reorder the core octavius ptypes
+            elif ptype in reader.particle_counts:
+                t0 = perf_counter()
+
+                ordering = order_particles(catalogue, ptype, reader.particle_counts[ptype])
+                write_new_particle_cols(octavius_group.create_group(ptype), ordering)
+                order = ordering.order
+                del ordering  # can get rid of this
+                write_particle_group(old_file[name], new_file.create_group(name), order, reader.n_io_chunks)
+
+                logger.info(f"  {ptype}: reordered in {perf_counter() - t0:.1f}s.")
+
+            # everything else goes over as-is
+            elif name == "Cells":  # for swift, move this into the octavius group since it no longer applies
+                old_file.copy(name, octavius_group)
+            else:
+                old_file.copy(name, new_file)
+
+    temporary_path.replace(output_path)
+    logger.info(f"Successfully created a new snapshot at {output_path}.")
+
+    return output_path
 
 
 def order_particles(catalogue: OctaviusCatalogue, ptype: str, n_particles: int) -> ParticleOrdering:
@@ -110,6 +176,60 @@ def order_particles(catalogue: OctaviusCatalogue, ptype: str, n_particles: int) 
     )
 
     return particle_ordering
+
+
+def write_new_particle_cols(group: h5py.Group, ordering: ParticleOrdering) -> None:
+    """
+    In the new file, writes in the ordering to go back to the original snapshot, as well as the HaloIDs,
+    SubhaloIDs, and the starts for galaxies/haloes.
+
+    ONLY call this on the new file!
+    """
+    group.create_dataset("order", data=ordering.order)
+    group.create_dataset("HaloID", data=ordering.halo_ids, compression=1)
+    group.create_dataset("SubhaloID", data=ordering.subhalo_ids, compression=1)
+    group.create_dataset("halo_starts", data=ordering.halo_starts, compression=1)
+    group.create_dataset("galaxy_starts", data=ordering.galaxy_starts, compression=1)
+
+
+def write_particle_group(old_group: h5py.Group, new_group: h5py.Group, order: np.ndarray, n_io_chunks: int) -> None:
+    """
+    Writes each dataset in the particle data from `old_group` into the `new_group` address. The rewrite is performed
+    ceteris paribus bar the ordering of the particles, which is done according to `order`; the writing is done in
+    `n_io_chunks` as with reading to alleviate filesystem stress.
+    """
+    # copy attributes over
+    _copy_attributes(old_group, new_group)
+
+    for name, old_dataset in old_group.items():
+        # first: if we're dealing with a VDS, overwriting would mutate the original data by symlink, so check this
+        if old_dataset.is_virtual:
+            raise NotImplementedError(f"Cannot reorder a virtual dataset ({old_dataset.name})")
+
+        new_dataset = new_group.create_dataset(
+            name,
+            shape=old_dataset.shape,
+            dtype=old_dataset.id.get_type(),
+            dcpl=old_dataset.id.get_create_plist(),  # this is the only way I can find to get the exact recompression
+        )
+        _copy_attributes(old_dataset, new_dataset)
+
+        column = old_dataset[:]
+        for chunk in split_slab(slice(0, len(order)), n_io_chunks):
+            new_dataset[chunk] = column[order[chunk]]
+
+        logger.debug(f"    Wrote {new_dataset.name}.")
+
+
+def write_hierarchy(octavius_group: h5py.Group, catalogue: OctaviusCatalogue) -> None:
+    """
+    Writes the hierarchy stored in the catalogue onto disc in the snapshot.
+    """
+    membership = catalogue.haloes._data["membership"]
+    hierarchy = octavius_group.create_group("halo_data/membership")
+
+    for name in ("depth", "parent_halo_index", "field_halo_index", "original_ids"):
+        membership.copy(name, hierarchy)
 
 
 def verify_catalogue_matches(reader: SnapshotReader, catalogue: OctaviusCatalogue) -> None:
@@ -186,3 +306,11 @@ def _locate_group_starts(sorted_labels: np.ndarray, n_groups: int) -> np.ndarray
     starts[sorted_labels[positions]] = positions
 
     return starts
+
+
+def _copy_attributes(source: h5py.HLObject, destination: h5py.HLObject) -> None:
+    """
+    Copies the attributes of a dataset/group into `destination`.
+    """
+    for name, value in source.attrs.items():
+        destination.attrs[name] = value

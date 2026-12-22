@@ -12,8 +12,36 @@ import h5py
 import numpy as np
 
 # internal imports
-from octavius import load_catalogue
+from octavius import load_catalogue, build_analyser
 from octavius.snapshot_io.reordering import order_particles
+
+
+def test_reordered_snapshot(mock_catalogue: h5py.File, tmp_path: Path) -> None:
+    """
+    Tests whether the new/old snapshot match to a T, and that the reordering doesn't introduce any
+    weird unexpected groups or datasets.
+    """
+    catalogue = load_catalogue(Path(mock_catalogue.filename))
+    analyser = build_analyser(catalogue)
+    new_path = analyser.reorder_snapshot(reordered_path=tmp_path / "reordered.hdf5")
+
+    with h5py.File(analyser._reader.snapshot_path, "r") as old_file, h5py.File(new_path, "r") as new_file:
+        assert set(new_file) == set(old_file) | {"octavius"}  # no random extra data
+
+        for ptype, hdf5_group in analyser._reader.inverse_ptype_map.items():
+            order = new_file[f"octavius/{ptype}/order"][:]
+            assert set(new_file[hdf5_group]) == set(old_file[hdf5_group])
+
+            for name, old_dataset in old_file[hdf5_group].items():
+                new_dataset = new_file[hdf5_group][name]
+                assert new_dataset.dtype == old_dataset.dtype  # for disc space concerns
+                # check the new dataset corresponds to the old dataset reordered in memory
+                new = new_dataset[:]
+                old = old_dataset[:]
+                assert np.array_equal(new, old[order])
+                assert np.array_equal(old[order], new)
+
+    catalogue.close()
 
 
 def test_group_ordering(mock_catalogue: h5py.File) -> None:

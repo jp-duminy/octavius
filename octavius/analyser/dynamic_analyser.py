@@ -42,8 +42,8 @@ from ..data_management import (
 from ..snapshot_io import build_reader
 from ..snapshot_io.dataset_selections import IndexSelection
 from ..data_management.pipeline_management import load_internals, Internals, PipelineStage, stage_optional_columns
-
 from .._core.arithmetic import guarded_divide
+from ..snapshot_io.reordering import reorder_snapshot
 from ..log import get_logger, configure_logger
 
 INTERNALS_FILEPATH = Path(__file__).parent.parent / "internals.yaml"
@@ -201,6 +201,27 @@ class OctaviusAnalyser:
             The keyword arguments are replaced in the config.
         """
         self._config = replace(self._config, **kwargs)
+
+    def reorder_snapshot(self, reordered_path: Path) -> Path:
+        """
+        Reorders an on-disc snapshot into a new file where the particles are laid out on disc according to the
+        halo & galaxy assignments stored in the `OctaviusCatalogue` from which this `OctaviusAnalyser` was built.
+        This is done by creating a new file to which the snapshot data is copied over and reordered, which is then
+        renamed to `new_path` once the reordering is complete. No data from the original snapshot is mutated during this
+        process: once this function is done, you will have a second snapshot. The process performs checks to ensure
+        the new file is fully consistent with the old.
+
+        Parameters
+        -----------
+        reordered_path: pathlib.Path
+            The `Path` object to which you would like the reordered snapshot written.
+
+        Returns
+        -------
+        output_path: pathlib.Path
+            The `Path` object of the new, reordered snapshot.
+        """
+        return reorder_snapshot(reader=self._reader, catalogue=self._catalogue, output_path=reordered_path)
 
     def compute_photometry(
         self,

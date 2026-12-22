@@ -43,7 +43,7 @@ CONFIG_FIELDS = frozenset(
 )
 FILEPATHS = frozenset({"snapshot_path", "output_dir", "halo_catalogue_path", "photometry_table_path"})
 VALID_SIM_TYPES = frozenset({"SIMBA", "SIMBA-C", "SWIFT-KIARA", "SWIFT-EAGLE", "SWIFT-COLIBRE", "TNG"})
-VALID_HALO_CATS = frozenset({"SNAPSHOT", "AHF", "HBT-HERONS", "SUBFIND", "FOF", "SNAP_OR_FOF"})
+VALID_HALO_CATS = frozenset({"SNAPSHOT", "AHF", "HBT-HERONS", "SUBFIND", "FOF", "SNAP_OR_FOF", "OCTAVIUS"})
 FOF_HALO_SOURCES = frozenset({"FOF", "SNAP_OR_FOF"})  # sources which may run the built-in FOF halo finder
 VALID_HALO_CENTRES = frozenset({"MIN_POT", "COM", "SHRINKING_SPHERE"})
 VALID_EXT_LAWS = frozenset(
@@ -90,9 +90,9 @@ VALID_ENTRIES: dict[str, frozenset[str]] = {
 }
 
 VALID_COMBOS: dict[str, frozenset[str]] = {
-    "SWIFT": frozenset({"AHF", "SNAPSHOT", "HBT-HERONS", "FOF", "SNAP_OR_FOF"}),
-    "SIMBA": frozenset({"AHF", "SNAPSHOT", "FOF", "SNAP_OR_FOF"}),
-    "TNG": frozenset({"SUBFIND", "FOF"}),
+    "SWIFT": frozenset({"AHF", "SNAPSHOT", "HBT-HERONS", "FOF", "SNAP_OR_FOF", "OCTAVIUS"}),
+    "SIMBA": frozenset({"AHF", "SNAPSHOT", "FOF", "SNAP_OR_FOF", "OCTAVIUS"}),
+    "TNG": frozenset({"SUBFIND", "FOF", "OCTAVIUS"}),
 }
 
 

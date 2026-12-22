@@ -76,6 +76,12 @@ def build_halo_source(config: OctaviusConfig, reader: SnapshotReader) -> HaloSou
         logger.info("Using snapshot haloes.")
         return SnapshotHaloSource(reader=reader)
 
+    elif id_source == "OCTAVIUS":  # the one and only
+        from .octavius import OctaviusHaloSource
+
+        logger.info("Using the halo assignments octavius wrote into the reordered snapshot.")
+        return OctaviusHaloSource(reader=reader)
+
     elif id_source in ("FOF", "SNAP_OR_FOF"):
         from .fof import FOFHaloSource
 
@@ -120,6 +126,13 @@ def build_halo_source(config: OctaviusConfig, reader: SnapshotReader) -> HaloSou
         from .subfind import SubfindHaloSource
 
         assert config.simulation_type == "TNG", f"{config.simulation_type} not supported with SUBFIND."
+
+        if reader.handler.has_path("octavius"):
+            raise ValueError(
+                f"{reader.snapshot_path.name} is an octavius-reordered snapshot, which is unfortunately incompatible with the original"
+                "SUBFIND assignments which rely on indexing. If you want to use the SUBFIND catalogue, please revert the snapshot ordering,"
+                "which octavius can do for you."
+            )
 
         logger.info("Using SUBFIND haloes.")
         logger.info(f"Finding SUBFIND catalogue at {config.halo_catalogue_path}")

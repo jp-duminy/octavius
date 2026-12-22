@@ -64,7 +64,9 @@ class ParticleOrdering(NamedTuple):
     galaxy_starts: np.ndarray
 
 
-def reorder_snapshot(reader: SnapshotReader, catalogue: OctaviusCatalogue, output_path: Path) -> Path:
+def reorder_snapshot(
+    reader: SnapshotReader, catalogue: OctaviusCatalogue, output_path: Path | None = None, replace: bool = False
+) -> Path:
     """
     Writes a copy of the snapshot to `output_path`, reordering the layout of particles on disc such that they
     are in contiguous slices corresponding to the haloes/galaxies in the provided `catalogue`.
@@ -72,9 +74,18 @@ def reorder_snapshot(reader: SnapshotReader, catalogue: OctaviusCatalogue, outpu
     Everything will be copied over before the file takes the name of `output_path`, so you can tell if
     the reorder got interrupted. Everything from the original snapshot is only accessed in read mode.
     """
-    verify_catalogue_matches(reader=reader, catalogue=catalogue)
-    if output_path.exists():
+
+    # some basic user errors
+    if replace and output_path is not None:
+        raise ValueError(
+            "The replace and output_path arguments are mutually exclusive, please provide one or the other."
+        )
+    if replace:
+        output_path = reader.snapshot_path.resolve()  # find symlinks
+    elif output_path.exists():
         raise FileExistsError(f"{output_path} already exists.")
+
+    verify_catalogue_matches(reader=reader, catalogue=catalogue)
 
     logger.info(f"Reordering {reader.snapshot_path.name} by {catalogue._cat.name}.")
     temporary_path = output_path.with_name(f"{output_path.name}.tmp")
@@ -120,6 +131,8 @@ def reorder_snapshot(reader: SnapshotReader, catalogue: OctaviusCatalogue, outpu
             else:
                 old_file.copy(name, new_file)
 
+    if replace:  # after this check, the original snapshot is forever gone!
+        verify_reordered_snapshot(reader.snapshot_path, temporary_path, reader.n_io_chunks)
     temporary_path.replace(output_path)
     logger.info(f"Successfully created a new snapshot at {output_path}.")
 
@@ -285,6 +298,32 @@ def write_hierarchy(octavius_group: h5py.Group, catalogue: OctaviusCatalogue) ->
 
     for name in ("depth", "parent_halo_index", "field_halo_index", "original_ids"):
         membership.copy(name, hierarchy)
+
+
+def verify_reordered_snapshot(snapshot_path: Path, reordered_path: Path, n_io_chunks: int) -> None:
+    """
+    Verifies a reordered snapshot matches the original snapshot exactly.
+    """
+    logger.info(f"Comparing reordered ({reordered_path.name}) and original ({snapshot_path.name}) snapshots.")
+
+    with h5py.File(snapshot_path, "r") as old_file, h5py.File(reordered_path, "r") as new_file:
+        for ptype_group in new_file[OCTAVIUS_GROUP_NAME].values():
+            if "order" not in ptype_group:
+                continue
+
+            order = ptype_group["order"][:]
+            hdf5_group = ptype_group.attrs["hdf5_group"]
+
+            for name, old_dataset in old_file[hdf5_group].items():
+                new_dataset = new_file[hdf5_group][name]
+                column = old_dataset[:]
+                for chunk in split_slab(slice(0, len(order)), n_io_chunks):
+                    if not np.array_equal(new_dataset[chunk], column[order[chunk]], equal_nan=True):
+                        raise RuntimeError(
+                            f"{new_dataset.name} in {reordered_path.name} does not match its counterpart in {snapshot_path.name}."
+                        )
+
+    logger.info(f"{snapshot_path.name} and {reordered_path.name} agree exactly, the reordering matches. Fire away.")
 
 
 def verify_catalogue_matches(reader: SnapshotReader, catalogue: OctaviusCatalogue) -> None:

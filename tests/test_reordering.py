@@ -6,6 +6,7 @@ Tests for the snapshot reordering machinery.
 
 # default libraries
 from pathlib import Path
+import shutil
 
 # other packages
 import h5py
@@ -73,6 +74,25 @@ def test_reverted_snapshot(mock_catalogue: h5py.File, tmp_path: Path) -> None:
             if isinstance(original[name], h5py.Dataset):
                 assert original[name].dtype == reverted[name].dtype
                 assert original[name][:].tobytes() == reverted[name][:].tobytes()
+
+
+def test_replace_snapshot(mock_catalogue: h5py.File, tmp_path: Path) -> None:
+    """
+    Specific test for the `replace` argument, making sure nothing is gone.
+    """
+    catalogue = load_catalogue(Path(mock_catalogue.filename))
+    original_path = build_analyser(catalogue)._reader.snapshot_path
+    # have to make a copy otherwise other tests crash
+    snapshot_path = Path(shutil.copy(original_path, tmp_path / "snapshot.hdf5"))
+
+    new_path = build_analyser(catalogue, snapshot_path=snapshot_path).reorder_snapshot(replace=True)
+    catalogue.close()
+
+    assert list(tmp_path.iterdir()) == [snapshot_path]
+    assert new_path == snapshot_path.resolve()
+
+    with h5py.File(new_path, "r") as reordered:  # little check to make sure our group is there
+        assert "octavius" in reordered
 
 
 def test_group_ordering(mock_catalogue: h5py.File) -> None:

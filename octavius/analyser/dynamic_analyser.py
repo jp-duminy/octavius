@@ -202,26 +202,31 @@ class OctaviusAnalyser:
         """
         self._config = replace(self._config, **kwargs)
 
-    def reorder_snapshot(self, reordered_path: Path) -> Path:
+    def reorder_snapshot(self, reordered_path: Path | None = None, replace: bool = False) -> Path:
         """
         Reorders an on-disc snapshot into a new file where the particles are laid out on disc according to the
         halo & galaxy assignments stored in the `OctaviusCatalogue` from which this `OctaviusAnalyser` was built.
         This is done by creating a new file to which the snapshot data is copied over and reordered, which is then
         renamed to `reordered_path` once the reordering is complete. No data from the original snapshot is mutated during this
         process: once this function is done, you will have a second snapshot. The process performs checks to ensure
-        the new file is fully consistent with the old.
+        the new file is fully consistent with the old. By selecting `replace`, the original snapshot will be replaced
+        once more consistency checks will be performed, irreversibly deleting it.
 
         Parameters
         -----------
-        reordered_path: pathlib.Path
+        reordered_path: pathlib.Path or None
             The `Path` object to which you would like the reordered snapshot written.
+        replace: bool
+            Whether to replace the original snapshot in-place. `False` by default.
 
         Returns
         -------
         output_path: pathlib.Path
             The `Path` object of the new, reordered snapshot.
         """
-        return reorder_snapshot(reader=self._reader, catalogue=self._catalogue, output_path=reordered_path)
+        return reorder_snapshot(
+            reader=self._reader, catalogue=self._catalogue, output_path=reordered_path, replace=replace
+        )
 
     # TODO: add the revert reorder method here when the analyser can successfully read reordered snaps
 

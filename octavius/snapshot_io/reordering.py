@@ -104,7 +104,9 @@ def reorder_snapshot(reader: SnapshotReader, catalogue: OctaviusCatalogue, outpu
                 t0 = perf_counter()
 
                 ordering = order_particles(catalogue, ptype, reader.particle_counts[ptype])
-                write_new_particle_cols(octavius_group.create_group(ptype), ordering)
+                ptype_group = octavius_group.create_group(ptype)
+                ptype_group.attrs["hdf5_group"] = name  # for the revert so we can relocate these particles
+                write_new_particle_cols(ptype_group, ordering)
                 order = ordering.order
                 del ordering  # can get rid of the object
                 write_particle_group(old_file[name], new_file.create_group(name), order, reader.n_io_chunks)
@@ -120,6 +122,51 @@ def reorder_snapshot(reader: SnapshotReader, catalogue: OctaviusCatalogue, outpu
 
     temporary_path.replace(output_path)
     logger.info(f"Successfully created a new snapshot at {output_path}.")
+
+    return output_path
+
+
+def revert_snapshot(reordered_path: Path, output_path: Path, n_io_chunks: int = 10) -> Path:
+    """
+    The inverse of `reorder_snapshot()`.
+    """
+    if output_path.exists():
+        raise FileExistsError(f"{output_path} already exists.")
+
+    logger.info(f"Reverting {reordered_path.name} to the original snapshot ordering.")
+    temporary_path = output_path.with_name(f"{output_path.name}.tmp")
+
+    with h5py.File(reordered_path, "r") as reordered_file, h5py.File(temporary_path, "w") as reverted_file:
+        octavius_group = reordered_file[OCTAVIUS_GROUP_NAME]
+        orders = {group.attrs["hdf5_group"]: group["order"] for group in octavius_group.values() if "order" in group}
+        _copy_attributes(source=reordered_file, destination=reverted_file)
+
+        for name in reordered_file:
+            link = reordered_file.get(name, getlink=True)
+
+            # don't write any octavius stuff to the old snap
+            if name == OCTAVIUS_GROUP_NAME:
+                continue
+
+            elif not isinstance(link, h5py.HardLink):  # same VDS skip
+                reverted_file[name] = link
+
+            elif name in orders:
+                order = orders[name][:]
+                new_positions = np.empty_like(order)  # position of og particles in reordered file
+                new_positions[order] = np.arange(len(order))
+                del order
+                write_particle_group(reordered_file[name], reverted_file.create_group(name), new_positions, n_io_chunks)
+                del new_positions
+                logger.info(f"  {name}: reverted successfully.")
+            else:
+                reordered_file.copy(name, reverted_file)
+
+        if "Cells" in octavius_group:  # same SWIFT edge case but we can move it back to top-level
+            octavius_group.copy("Cells", reverted_file)
+
+    temporary_path.replace(output_path)
+    logger.info(f"Successfully reverted the snapshot to its original ordering at {output_path}.")
 
     return output_path
 
@@ -207,11 +254,18 @@ def write_particle_group(old_group: h5py.Group, new_group: h5py.Group, order: np
         if old_dataset.is_virtual:
             raise NotImplementedError(f"Cannot reorder a virtual dataset ({old_dataset.name})")
 
+        # compression needs special handling and requires the low-level h5py API
+        # which doesn't show up on type annotations for reasons I am not sure
+        # but we need the DCPL for copying over the exact layout (chunks, compression, etc.)
+        storage = old_dataset.id.get_create_plist()
+        if old_dataset.dtype.kind == "f" and old_dataset.scaleoffset is not None:
+            storage.remove_filter(h5py.h5z.FILTER_SCALEOFFSET)
+
         new_dataset = new_group.create_dataset(
             name,
             shape=old_dataset.shape,
             dtype=old_dataset.id.get_type(),
-            dcpl=old_dataset.id.get_create_plist(),  # this is the only way I can find to get the exact recompression
+            dcpl=storage,
         )
         _copy_attributes(old_dataset, new_dataset)
 

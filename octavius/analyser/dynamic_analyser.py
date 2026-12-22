@@ -223,6 +223,8 @@ class OctaviusAnalyser:
         """
         return reorder_snapshot(reader=self._reader, catalogue=self._catalogue, output_path=reordered_path)
 
+    # TODO: add the revert reorder method here when the analyser can successfully read reordered snaps
+
     def compute_photometry(
         self,
         group_indices: list[int] | np.ndarray,

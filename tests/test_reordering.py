@@ -13,7 +13,7 @@ import numpy as np
 
 # internal imports
 from octavius import load_catalogue, build_analyser
-from octavius.snapshot_io.reordering import order_particles
+from octavius.snapshot_io.reordering import order_particles, revert_snapshot
 
 
 def test_reordered_snapshot(mock_catalogue: h5py.File, tmp_path: Path) -> None:
@@ -42,6 +42,37 @@ def test_reordered_snapshot(mock_catalogue: h5py.File, tmp_path: Path) -> None:
                 assert np.array_equal(old[order], new)
 
     catalogue.close()
+
+
+# TODO: move this onto analyser when refactor allows
+def test_reverted_snapshot(mock_catalogue: h5py.File, tmp_path: Path) -> None:
+    """
+    Tests that reordering, then reverting, the snapshot produces the exact same snapshot down to
+    byte precision (not even roundoff error).
+    """
+    catalogue = load_catalogue(Path(mock_catalogue.filename))
+    analyser = build_analyser(catalogue)
+    reordered_path = analyser.reorder_snapshot(reordered_path=tmp_path / "reordered.hdf5")
+    reverted_path = revert_snapshot(reordered_path, output_path=tmp_path / "reverted.hdf5")
+    catalogue.close()
+
+    with h5py.File(analyser._reader.snapshot_path, "r") as original, h5py.File(reverted_path, "r") as reverted:
+        # ensure all names are identical
+        original_names, reverted_names = [], []
+        original.visit(original_names.append)
+        reverted.visit(reverted_names.append)
+        assert original_names == reverted_names
+
+        for name in original_names:
+            # ensure identicality of the attrs
+            assert original[name].attrs.keys() == reverted[name].attrs.keys()
+            for key, value in original[name].attrs.items():
+                assert np.array_equal(value, reverted[name].attrs[key])
+
+            # test identicality of arrays to the bytes: absolutely cannot modify the original snapshot going through the loop
+            if isinstance(original[name], h5py.Dataset):
+                assert original[name].dtype == reverted[name].dtype
+                assert original[name][:].tobytes() == reverted[name][:].tobytes()
 
 
 def test_group_ordering(mock_catalogue: h5py.File) -> None:

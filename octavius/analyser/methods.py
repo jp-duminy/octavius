@@ -12,9 +12,9 @@ if TYPE_CHECKING:
     from .analyser import OctaviusAnalyser
 
 # default libraries
-from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from functools import partial
+from pathlib import Path
 
 # other packages
 import h5py
@@ -25,6 +25,7 @@ from ..aggregate_properties import run_core_properties, run_ptype_specific_prope
 from ..data_management import resolve_dependencies
 from ..photometry import run_photometry
 from .stages import StageResult, run_stages
+from .analyser_files import write_results
 
 from ..log import get_logger
 
@@ -51,7 +52,7 @@ class AnalysisPlan:
     analyser: OctaviusAnalyser
     group_indices: list[int] | np.ndarray
     group_type: str
-    stages: dict[str, Callable] = field(default_factory=dict)
+    stages: dict[str, partial] = field(default_factory=dict)
 
     def core_properties(self) -> AnalysisPlan:
         """
@@ -93,12 +94,13 @@ class AnalysisPlan:
         for stage in resolve_dependencies(all_stages, requested=[name]):
             if stage.name != name and stage.name not in stages and f"properties/{stage.label}" not in data:
                 logger.info(f"'{name}' needs '{stage.name}', which is not in the catalogue: adding it to the plan.")
-                stages[stage.name] = STAGE_CALLABLES[stage.name]
+                # little trick: using partial here lets you call .keywords to recover the params used
+                stages[stage.name] = partial(STAGE_CALLABLES[stage.name])
 
         stages[name] = partial(STAGE_CALLABLES[name], **options)
         return replace(self, stages=stages)
 
-    def run(self) -> StageResult:
+    def run(self, output_path: Path | str | None = None, run_name: str = "results") -> StageResult:
         """
         Runs the routines present in the `AnalysisPlan`. This method is the only way of executing the routines on the plan.
         Call it once you have chained all the routines you want together. If you have enabled parallelism when building the analyser,
@@ -109,12 +111,34 @@ class AnalysisPlan:
         result: StageResult
             The StageResult containing all of the datassets from the routines, in addition to any extra datasets
             from dependent routines your selection needed which were not already in the catalogue.
+        output_path: pathlib.Path or str or None
+            If specified, the final result will be written to a HDF5 file which can be reloaded with `load_results()`.
         """
+        if output_path is not None:
+            output_path = Path(output_path)
+
+        if output_path is not None and output_path.exists():
+            with h5py.File(output_path, "r") as results_file:
+                if run_name in results_file:
+                    raise ValueError(f"Your specified run_name ({run_name}) is already in {output_path.name}.")
+
         result = run_stages(self.analyser, self.stages, self.group_indices, self.group_type)
 
         # HACK: photometry wavelengths array as before
         if self.analyser.is_root and "photometry" in self.stages:
             with h5py.File(self.analyser._config.photometry_table_path, "r") as table:
                 result.columns["wavelengths"] = table["ssp/wavelengths"][:]
+
+        if output_path is not None:
+            if self.analyser.is_root:
+                write_results(
+                    result=result,
+                    analyser=self.analyser,
+                    stages=self.stages,
+                    output_path=output_path,
+                    run_name=run_name,
+                )
+            if self.analyser._comm is not None:
+                self.analyser._comm.Barrier()
 
         return result

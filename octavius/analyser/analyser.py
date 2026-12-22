@@ -184,6 +184,7 @@ class OctaviusAnalyser:
             The keyword arguments are replaced in the config.
         """
         self._config = replace(self._config, **kwargs)
+        self._internals = load_internals(internals_filepath=INTERNALS_FILEPATH, config=self._config)
 
     @cached_property
     def is_root(self) -> bool:

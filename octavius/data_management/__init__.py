@@ -2,6 +2,7 @@ from .pack_catalogue_data import (
     construct_membership_arrays as construct_membership_arrays,
     write_catalogue_headers as write_catalogue_headers,
     pack_rank_data as pack_rank_data,
+    write_config as write_config,
     RankPackedData as RankPackedData,
 )
 from .parallel_writing import (

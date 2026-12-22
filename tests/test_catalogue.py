@@ -17,7 +17,7 @@ from tests.validation.output_validation import (
     validate_halo_membership,
     validate_mass_budget,
 )
-from octavius import load_catalogue, build_analyser, OctaviusConfig
+from octavius import load_catalogue, build_analyser, load_results, OctaviusConfig
 from octavius._core.datasets import TOTALS
 
 CONFIG_PATH = Path(__file__).parent.parent / "octavius" / "config.yaml"
@@ -174,3 +174,24 @@ def test_config_from_catalogue(mock_catalogue: h5py.File) -> None:
     # a photometry table which cannot be found turns off photometry
     config = OctaviusConfig.from_catalogue(mock_catalogue.filename, photometry_table_path="/does/not/exist.hdf5")
     assert config.stages["photometry"] is False
+
+
+def test_analyser_results(mock_catalogue: h5py.File, reordered_snapshot: Path, tmp_path: Path) -> None:
+    """
+    Tests whether the `StageResult` from the analyser and what it saved to disc come back exactly equal.
+    """
+    cat = load_catalogue(Path(mock_catalogue.filename))
+    analyser = build_analyser(catalogue=cat, snapshot_path=reordered_snapshot)
+    results_path = tmp_path / "results.hdf5"
+
+    plan = analyser.plan(group_indices=[0], group_type="galaxies").photometry(keep_spectra=True, orientation="side-on")
+    result = plan.run(output_path=results_path, run_name="side_on")
+    loaded = load_results(results_path, "side_on")
+
+    assert loaded.group_type == result.group_type
+    np.testing.assert_array_equal(loaded.group_indices, result.group_indices)
+    assert set(loaded.keys()) == set(result.keys())
+    for name in result.keys():
+        np.testing.assert_array_equal(loaded[name], result[name])
+
+    cat.close()

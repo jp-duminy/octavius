@@ -1,7 +1,7 @@
 from .data_management import OctaviusConfig as OctaviusConfig, OctaviusConstants as OctaviusConstants
 from .photometry import generate_photometry_table, generate_photometry_table_from_sp
 from .run_octavius import analyse_snapshot as analyse_snapshot, generate_config as generate_config
-from .analyser import build_analyser as build_analyser
+from .analyser import build_analyser as build_analyser, load_results as load_results
 from .utils import (
     load_catalogue as load_catalogue,
     generate_test_catalogue as generate_test_catalogue,
@@ -17,6 +17,7 @@ __all__ = [
     "analyse_snapshot",
     "build_analyser",
     "load_catalogue",
+    "load_results",
     "generate_config",
     "generate_test_catalogue",
     "generate_swift_snapshot",

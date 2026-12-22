@@ -98,10 +98,11 @@ class AnalysisPlan:
         stages[name] = partial(STAGE_CALLABLES[name], **options)
         return replace(self, stages=stages)
 
-    def run(self) -> StageResult | None:
+    def run(self) -> StageResult:
         """
         Runs the routines present in the `AnalysisPlan`. This method is the only way of executing the routines on the plan.
-        Call it once you have chained all the routines you want together.
+        Call it once you have chained all the routines you want together. If you have enabled parallelism when building the analyser,
+        all the results will be gathered onto the root rank.
 
         Returns
         -------
@@ -112,7 +113,7 @@ class AnalysisPlan:
         result = run_stages(self.analyser, self.stages, self.group_indices, self.group_type)
 
         # HACK: photometry wavelengths array as before
-        if result is not None and "photometry" in self.stages:
+        if self.analyser.is_root and "photometry" in self.stages:
             with h5py.File(self.analyser._config.photometry_table_path, "r") as table:
                 result.columns["wavelengths"] = table["ssp/wavelengths"][:]
 

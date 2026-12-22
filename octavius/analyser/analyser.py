@@ -21,12 +21,14 @@ if TYPE_CHECKING:
 # default libraries
 from dataclasses import replace
 from pathlib import Path
+from functools import cached_property
 
 # other packages
 import numba
 import numpy as np
 
 # internal imports
+from ..run_octavius import get_mpi_communicator
 from ..data_management import OctaviusConfig, OctaviusConstants, load_internals
 from ..log import configure_logger, get_logger
 from ..snapshot_io import build_reader
@@ -50,7 +52,7 @@ def build_analyser(
     catalogue: OctaviusCatalogue,
     config: OctaviusConfig | None = None,
     snapshot_path: Path | None = None,
-    enable_parallelism: bool = True,
+    enable_parallelism: bool = False,
 ) -> OctaviusAnalyser:
     """
     Constructs an `OctaviusAnalyser` object for flexible post-catalogue analysis of groups in an Octavius catalogue
@@ -79,12 +81,7 @@ def build_analyser(
     """
 
     # parallelism
-    if enable_parallelism:
-        from mpi4py import MPI
-
-        comm = MPI.COMM_WORLD
-    else:
-        comm = None
+    comm = get_mpi_communicator() if enable_parallelism else None
 
     # grab the config from the catalogue if not passed
     config_from_catalogue = config is None
@@ -159,11 +156,7 @@ class OctaviusAnalyser:
 
         self._is_reordered = reader.handler.has_path(OCTAVIUS_GROUP_NAME)
 
-    def __post_init__(self) -> None:
-        """
-        Post-initialisation consistency checks.
-        """
-
+        # some consistency checks
         if not self._collections:  # high-z snapshots
             raise ValueError("Catalogue contains no group data!")
 
@@ -192,6 +185,15 @@ class OctaviusAnalyser:
         """
         self._config = replace(self._config, **kwargs)
 
+    @cached_property
+    def is_root(self) -> bool:
+        """
+        Returns a `bool` indicating whether this rank is the root, meaning it holds the results. This is to
+        help if you are less familiar with MPI: simply check `if analyser.is_root:` before accessing anything in
+        the `StageResult` object.
+        """
+        return self._comm is None or self._comm.Get_rank() == 0
+
     # TODO: add MPI to this?
     def reorder_snapshot(self, reordered_path: Path | None = None, replace: bool = False) -> Path:
         """
@@ -215,13 +217,14 @@ class OctaviusAnalyser:
         output_path: pathlib.Path
             The `Path` object of the new, reordered snapshot.
         """
-
-        rank = self._comm.Get_rank() if self._comm is not None else 0
-
-        if rank == 0:
+        path = None
+        if self.is_root:
             path = reorder_snapshot(
                 reader=self._reader, catalogue=self._catalogue, output_path=reordered_path, replace=replace
             )
+
+        if self._comm is not None:  # so this doesn't crash other ranks
+            path = self._comm.bcast(path, root=0)
 
         return path
 
@@ -239,12 +242,14 @@ class OctaviusAnalyser:
         output_path: pathlib.Path
             The `Path` object of the new snapshot which has the same ordering as the original.
         """
-        rank = self._comm.Get_rank() if self._comm is not None else 0
-
-        if rank == 0:
+        path = None
+        if self.is_root:
             path = revert_snapshot(
                 reordered_path=reordered_path, output_path=new_path, n_io_chunks=self._config.n_io_chunks
             )
+
+        if self._comm is not None:  # so this doesn't crash other ranks
+            path = self._comm.bcast(path, root=0)
 
         return path
 

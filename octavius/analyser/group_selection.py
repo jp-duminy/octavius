@@ -22,6 +22,12 @@ def select_group(analyser: OctaviusAnalyser, group_type: str, group_idx: int, pt
     """
     Computes one `RankSelection` for a group in a reordered snapshot per the Analyser.
     """
+    if not analyser._is_reordered:
+        raise ValueError(
+            "To use the OctaviusAnalyser, please use the reorder_snapshot() method so it can reorder the snapshot on disc "
+            "into the appropriate format. If you have already done this and still see this error, please file a bug report!"
+        )
+
     collection = analyser._collections[group_type]
     membership = collection._data["membership"]
 

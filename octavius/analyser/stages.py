@@ -54,6 +54,12 @@ class StageResult:
     columns: dict[str, np.ndarray]
 
     def __getitem__(self, key: str) -> np.ndarray:
+
+        if not self.columns:
+            raise RuntimeError(
+                "With parallelism enabled, results are only held on the root rank (rank 0), so only access results by "
+                "checking 'if analyser.is_root:' first."
+            )
         return self.columns[key]
 
     def __len__(self) -> int:
@@ -93,7 +99,7 @@ def run_stages(
     # split groups between ranks, then chunk the work if it's too large depending omn what the user wanted
     group_sizes = sum(lengths.values())
     shares = get_rank_splits(group_sizes=group_sizes, n_ranks=n_ranks)
-    chunks = get_chunks(group_sizes=group_sizes, share=shares, particles_per_chunk=config.particles_per_chunk)
+    chunks = get_chunks(group_sizes=group_sizes, share=shares[rank], particles_per_chunk=config.particles_per_chunk)
 
     results: list[dict[str, np.ndarray]] = []
 
@@ -121,8 +127,6 @@ def run_stages(
     columns = {name: np.concatenate([result[name] for result in results]) for name in results[0]} if results else {}
     if comm is not None:
         columns = gather_results(columns=columns, shares=shares, comm=comm)
-        if rank != 0:
-            return None
 
     return StageResult(group_type=group_type, group_indices=group_indices, columns=columns)
 
@@ -241,7 +245,7 @@ def gather_results(columns: dict[str, np.ndarray], shares: list[slice], comm: Co
 
         if rank == 0:
             gathered[name] = np.empty((np.sum(group_counts), *row_shape), dtype=dtype)
-            value_counts = group_counts * np.prod(row_shape)
+            value_counts = group_counts * int(np.prod(row_shape))  # prod returns a float which will crash MPI
             recvbuf = [gathered[name], value_counts.tolist()]
 
         comm.Gatherv(sendbuf, recvbuf, root=0)

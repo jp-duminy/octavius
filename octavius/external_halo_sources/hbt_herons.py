@@ -59,7 +59,6 @@ class HeronsCatalogue(NamedTuple):
     host_halo_ids: np.ndarray  # this is the FOFGroupID, which we treat as field haloes
     depth: np.ndarray  # depth ascending where 0 is a field halo
     nested_parent_track_id: np.ndarray
-    n_bound: np.ndarray
 
 
 class HeronsLookups(NamedTuple):
@@ -225,7 +224,6 @@ class HeronsHaloSource(HaloSource):
         parent_index = apply_lookup(self._catalogue.nested_parent_track_id[sub_mask], lookup=self._lookups.sub_lookup)
         depth = self._catalogue.depth[sub_mask]
         global_index = np.arange(self._lookups.n_sub, dtype=INDEX)
-        n_bound = self._catalogue.n_bound[sub_mask]
         original_sub_ids = self._catalogue.track_ids[sub_mask]
 
         subhalo_info = SubhaloInformation(
@@ -233,7 +231,6 @@ class HeronsHaloSource(HaloSource):
             parent_index=parent_index,
             depth=depth,
             global_index=global_index,
-            n_bound=n_bound,
             original_sub_ids=original_sub_ids,
         )
 
@@ -323,8 +320,6 @@ def read_halo_particles(catalogue_path: Path) -> tuple[np.ndarray, ...]:
 def read_halo_properties(catalogue_path: Path) -> HeronsCatalogue:
     """
     Returns a HeronsCatalogue filled with the relevant parameters from the file.
-
-    NOTE: n_bound == 0 for orphan particles and is not filtered here.
     """
     with h5py.File(catalogue_path, "r") as cat:
         subhaloes = cat["Subhalos"]
@@ -333,14 +328,12 @@ def read_halo_properties(catalogue_path: Path) -> HeronsCatalogue:
         host_halo_ids = subhaloes["HostHaloId"][:]  # this is the FOFGroupID, per their docs
         nested_parent_track_id = subhaloes["NestedParentTrackId"][:]
         depth = subhaloes["Depth"][:]
-        n_bound = subhaloes["Nbound"][:]
 
     herons_catalogue = HeronsCatalogue(
         track_ids=track_ids,
         host_halo_ids=host_halo_ids,
         nested_parent_track_id=nested_parent_track_id,
         depth=depth,
-        n_bound=n_bound,
     )
 
     return herons_catalogue

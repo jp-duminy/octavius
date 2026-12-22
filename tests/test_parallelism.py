@@ -29,7 +29,6 @@ test_subhalo_info = SubhaloInformation(
     parent_index=np.array([-1, -1, -1, -1, 0], dtype=np.int64),
     depth=np.array([1, 1, 1, 1, 2], dtype=np.int64),
     global_index=np.array([0, 1, 2, 3, 4], dtype=np.int64),
-    n_bound=np.array([10, 5, 8, 3, 4], dtype=np.int64),
 )
 
 store = ParticleStore(ptype="star", n_particles=6, is_baryonic=False)
@@ -42,7 +41,6 @@ test_subhalo_info = SubhaloInformation(
     parent_index=np.array([-1, -1, -1, -1, 0], dtype=np.int64),
     depth=np.array([1, 1, 1, 1, 2], dtype=np.int64),
     global_index=np.array([0, 1, 2, 3, 4], dtype=np.int64),
-    n_bound=np.array([10, 5, 8, 3, 4], dtype=np.int64),
     original_sub_ids=np.array([0, 1, 2, 3, 4], dtype=np.int64),
 )
 
@@ -72,9 +70,6 @@ def test_local_subhaloes() -> None:
     )
     assert np.array_equal(result.global_index, np.array([0, 1, 2, 4], dtype=np.int64)), (
         "assign_local_subhaloes failed: global idx do not match."
-    )
-    assert np.array_equal(result.n_bound, np.array([10, 5, 8, 4], dtype=np.int64)), (
-        "assign_local_subhaloes failed: n_bound do not match."
     )
     assert np.array_equal(result.parent_index, np.array([-1, -1, -1, 0], dtype=np.int64)), (
         "assign_local_subhaloes failed: parent idx do not match."

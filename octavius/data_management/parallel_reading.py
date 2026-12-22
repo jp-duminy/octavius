@@ -335,7 +335,6 @@ def assign_local_subhaloes(
         global_index=subhalo_info.global_index[keep],
         parent_index=new_parent_index,
         depth=subhalo_info.depth[keep],
-        n_bound=subhalo_info.n_bound[keep],
         original_sub_ids=subhalo_info.original_sub_ids[keep],
     )
 

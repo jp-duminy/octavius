@@ -210,7 +210,6 @@ class AHFHaloSource(HaloSource):
             parent_index=parent_index,
             global_index=np.arange(sub_mask.sum(), dtype=INDEX),
             depth=catalogue.depths[sub_mask],
-            n_bound=catalogue.n_particles[sub_mask],
             original_sub_ids=catalogue.original_sub_ids,
         )
 

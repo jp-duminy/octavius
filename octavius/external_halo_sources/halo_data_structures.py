@@ -54,7 +54,6 @@ class SubhaloInformation:
     - host_field_ids: top-level HaloID
     - parent_index: immediate parent subhalo index
     - depth: the level of nesting, always >=1
-    - n_bound: the number of bound particles (inclusive)
     - original_sub_ids: the original finder IDs
     """
 
@@ -62,7 +61,6 @@ class SubhaloInformation:
     parent_index: np.ndarray  # immediate parent subhalo index
     depth: np.ndarray  # >= 1
     global_index: np.ndarray
-    n_bound: np.ndarray
     original_sub_ids: np.ndarray | None = None
 
 

@@ -147,7 +147,6 @@ class SubfindHaloSource(HaloSource):
         """
         Read subhalo properties (also dependent on snapshot indexing) from SUBFIND catalogue.
         """
-        n_bound = np.sum(self._catalogue.sub_len_ptype, axis=1)  # avoid ptype axis
         global_parents = local_to_global_parent(
             sub_parent=self._catalogue.sub_parent,
             group_first_sub=self._catalogue.group_first_sub,
@@ -173,7 +172,6 @@ class SubfindHaloSource(HaloSource):
             host_field_ids=self._catalogue.sub_gr_nr[sub_mask],
             parent_index=parent_index,
             depth=depths[sub_mask],
-            n_bound=n_bound[sub_mask],
             global_index=np.arange(n_subhaloes, dtype=INDEX),
             original_sub_ids=original_sub_ids,
         )

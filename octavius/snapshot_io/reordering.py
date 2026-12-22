@@ -106,8 +106,9 @@ def reorder_snapshot(reader: SnapshotReader, catalogue: OctaviusCatalogue, outpu
                 ordering = order_particles(catalogue, ptype, reader.particle_counts[ptype])
                 write_new_particle_cols(octavius_group.create_group(ptype), ordering)
                 order = ordering.order
-                del ordering  # can get rid of this
+                del ordering  # can get rid of the object
                 write_particle_group(old_file[name], new_file.create_group(name), order, reader.n_io_chunks)
+                del order  # and get rid of the array we pulled out
 
                 logger.info(f"  {ptype}: reordered in {perf_counter() - t0:.1f}s.")
 

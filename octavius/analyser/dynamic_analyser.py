@@ -207,7 +207,7 @@ class OctaviusAnalyser:
         Reorders an on-disc snapshot into a new file where the particles are laid out on disc according to the
         halo & galaxy assignments stored in the `OctaviusCatalogue` from which this `OctaviusAnalyser` was built.
         This is done by creating a new file to which the snapshot data is copied over and reordered, which is then
-        renamed to `new_path` once the reordering is complete. No data from the original snapshot is mutated during this
+        renamed to `reordered_path` once the reordering is complete. No data from the original snapshot is mutated during this
         process: once this function is done, you will have a second snapshot. The process performs checks to ensure
         the new file is fully consistent with the old.
 

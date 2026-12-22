@@ -143,6 +143,8 @@ def write_catalogue(
                         )  # if data isn't on a rank (think high-z snaps) the ordering must be preserved
 
                 flat_lengths = np.concatenate(rank_lengths)
+                if len(flat_lengths) == 0:  # if the ptype simply isn't there, don't write it (high-z)
+                    continue
                 order = sort_orders[group_type]
                 sorted_lengths = flat_lengths[order]
                 sorted_offsets = np.empty(len(sorted_lengths) + 1, dtype=INDEX)
@@ -190,20 +192,20 @@ def write_catalogue(
 
     rank_write_positions: dict[tuple[str, str], np.ndarray] = {}
     rank_membership_data: dict[tuple[str, str], MembershipArrays] = {}
-    present_groups = set(sort_orders.keys()) if rank == 0 else set()  # for guarding against absent groups
+    present_keys = set(per_rank_write_positions) if rank == 0 else set()  # for guarding against absent groups/ptypes
     if comm is not None:
-        present_groups = comm.bcast(present_groups, root=0)
+        present_keys = comm.bcast(present_keys, root=0)
 
     # each rank is given its HDF5 file displacements so it knows where to write the indices array to
     for group_type in internals.group_types:
-        if group_type not in present_groups:  # guard
-            continue
-
         group_params = internals.group_types[group_type]
         hdf5_name = group_params["hdf5_group"]
 
         for ptype in group_params["ptypes"]:
             key = (hdf5_name, ptype)
+
+            if key not in present_keys:
+                continue  # guard
             send_data = per_rank_write_positions[key] if rank == 0 else None
             rank_write_positions[key] = comm.scatter(send_data, root=0) if comm is not None else send_data[0]
 

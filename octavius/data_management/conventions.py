@@ -65,6 +65,7 @@ ALWAYS_POSITIVE = frozenset(
         "clouds_per_particle",
         "cloud_wavelength_points",
         "aperture_size",
+        "particles_per_chunk",
         "virial_factors",
         "sfr_massive_star_fraction",
         "jet_bh_mass_min",

@@ -1,3 +1,1 @@
-from .dynamic_analyser import (
-    build_analyser as build_analyser,
-)
+from .analyser import build_analyser as build_analyser

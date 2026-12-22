@@ -179,7 +179,7 @@ def get_data_within_radius(
 
 def convert_to_physical(data: dict[str, np.ndarray], reader: SnapshotReader, centre: np.ndarray) -> None:
     """
-    Helper for converting in-place to comoving.
+    Helper for converting in-place from comoving to physical.
     """
     simulation = reader.simulation_attributes
     unwrap_positions(positions=data["pos"], centre=centre, boxsize=simulation.boxsize)

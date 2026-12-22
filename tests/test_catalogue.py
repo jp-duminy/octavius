@@ -128,18 +128,17 @@ def test_loader(mock_catalogue: h5py.File) -> None:
     cat.close()
 
 
-def test_get_particle_data(mock_catalogue: h5py.File) -> None:
+def test_get_particle_data(mock_catalogue: h5py.File, reordered_snapshot: Path) -> None:
     """
     Tests whether the analyser returns the right particle values for groups in the catalogue.
-
-    AI-generated: claude-opus-5-5
     """
     cat = load_catalogue(Path(mock_catalogue.filename))
-    analyser = build_analyser(catalogue=cat)  # uses the config stored in the catalogue
+    analyser = build_analyser(catalogue=cat, snapshot_path=reordered_snapshot)
 
     # one galaxy: compare against reading the whole snapshot dataset and indexing it ourselves
     star_mass = analyser.get_particle_data(name="mass", ptype="star", group_index=0)
-    all_star_mass = analyser._reader.read_dataset("star", "mass", selection=slice(None))
+    original_reader = build_analyser(catalogue=cat)._reader
+    all_star_mass = original_reader.read_dataset("star", "mass", selection=slice(None))
     snapshot_indices = cat.galaxies.get_particle_indices(ptype="star", group_index=0)
     np.testing.assert_allclose(star_mass, all_star_mass[snapshot_indices])
 

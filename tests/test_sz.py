@@ -12,6 +12,7 @@ import numpy as np
 import h5py
 
 from octavius import load_catalogue, build_analyser
+from octavius.analyser.halo_gas import read_halo_gas
 from octavius.aggregate_properties.properties_sz import compton_y_per_particle, sum_within_apertures
 from octavius.photometry.photometry_helpers import build_interpolation_table
 from octavius.sz import Band, SZMaps, Telescope
@@ -177,7 +178,7 @@ def test_sum_within_apertures() -> None:
     np.testing.assert_array_equal(sums, [[1.0, 3.0], [np.nan, 8.0]])
 
 
-def test_sz_maps_and_catalogue_y(mock_catalogue: h5py.File) -> None:
+def test_sz_maps_and_catalogue_y(mock_catalogue: h5py.File, reordered_snapshot: Path) -> None:
     """
     The map of a halo's own gas holds the total Compton Y of its particles, and the catalogue's Y500c is the Y of the
     halo's gas within r500c of its centre.
@@ -185,12 +186,13 @@ def test_sz_maps_and_catalogue_y(mock_catalogue: h5py.File) -> None:
     AI-generated: claude-opus-5-5
     """
     cat = load_catalogue(Path(mock_catalogue.filename))
-    analyser = build_analyser(catalogue=cat)
+    analyser = build_analyser(catalogue=cat, snapshot_path=reordered_snapshot)
     reader = analyser._reader
     constants = analyser._constants
     scale_factor = reader.simulation_attributes.scale_factor
 
-    gas = analyser._read_halo_gas(
+    gas = read_halo_gas(
+        analyser,
         halo_index=0,
         radius_factor=5.0,
         region="halo",

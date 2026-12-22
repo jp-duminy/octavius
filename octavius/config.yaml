@@ -97,9 +97,9 @@ xray:  # X-ray luminosities: of each halo's hot gas (rest frame), and of moxha's
 
 
 parallelism:
-  n_io_chunks:        10      # for IO reads on datasets, not chunking the pipeline
-  particles_per_chunk: 5e7    # chunks only apply to the OctaviusAnalyser
-  cores_per_rank:     4       # number of CPU cores assigned to each MPI rank
+  n_io_chunks:          10            # for IO reads on datasets, not chunking the pipeline
+  particles_per_chunk:  50_000_000    # chunks only apply to the OctaviusAnalyser
+  cores_per_rank:       4             # number of CPU cores assigned to each MPI rank
 
 
 logging:

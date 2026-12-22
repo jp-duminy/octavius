@@ -15,12 +15,13 @@ import pytest
 
 # other packages
 import h5py
+import numpy as np
 
 # internal imports
 from octavius.run_octavius import analyse_snapshot, generate_config
 from octavius.data_management.conventions import OctaviusConfig
 from octavius.utils.generate_snapshots import generate_simba_snapshot, generate_swift_snapshot, generate_tng_snapshot
-from octavius.analyser.dynamic_analyser import build_analyser, OctaviusAnalyser
+from octavius.analyser.analyser import build_analyser, OctaviusAnalyser
 from octavius.utils.loader import load_catalogue, OctaviusCatalogue
 
 CONFIG_PATH = Path(__file__).parent.parent / "octavius" / "config.yaml"
@@ -77,7 +78,12 @@ def mock_catalogue(
 
     cat = load_catalogue(catalogue_path=output_path)  # check a catalogue object is constructable
     assert isinstance(cat, OctaviusCatalogue)
-    analyser = build_analyser(catalogue=cat, config=config)  # check an Analyser object is constructable
+    reordered_path = tmp_dir / "reordered_snapshot.hdf5"
+    build_analyser(catalogue=cat, config=config).reorder_snapshot(reordered_path=reordered_path)
+    analyser = build_analyser(catalogue=cat, config=config, snapshot_path=reordered_path)
+
+    result_c = analyser.compute_core_properties(group_type="haloes", group_indices=np.arange(cat.n_haloes))
+    np.testing.assert_allclose(result_c["mass_total"], cat.haloes.get_dataset("mass_total"), rtol=1e-6)
 
     result_c = analyser.compute_core_properties(group_type="haloes", group_indices=[0])
     assert len(result_c.columns) > 0
@@ -97,3 +103,9 @@ def mock_catalogue(
     catalogue = h5py.File(output_path, "r")
     yield catalogue  # use yield not return, otherwise you'll run into issues with closing the catalogue
     catalogue.close()
+
+
+# little extra fixture for the analyser: a tmp reordered snapshot
+@pytest.fixture(scope="session")
+def reordered_snapshot(mock_catalogue: h5py.File) -> Path:
+    return Path(mock_catalogue.filename).parent / "reordered_snapshot.hdf5"

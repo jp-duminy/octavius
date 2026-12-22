@@ -8,7 +8,7 @@ import numpy as np
 
 # internal imports
 from ..log import get_logger
-from ..xray import XrayGas, convert_to_physical, read_columns_within_radius
+from ..xray import XrayGas, convert_to_physical, get_data_within_radius
 from .group_selection import select_group
 
 logger = get_logger()
@@ -54,7 +54,7 @@ def read_halo_gas(
 
     def read_region(ptype: str, columns: list[str]) -> dict[str, np.ndarray]:
         if region == "sphere":
-            data = read_columns_within_radius(reader, ptype, columns, centre, region_radius)
+            data = get_data_within_radius(reader, ptype, columns, centre, region_radius)
         else:
             data = reader.read_datasets(ptype, columns, select_group(analyser, "haloes", halo_index, [ptype]))
         convert_to_physical(data, reader, centre)

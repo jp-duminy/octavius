@@ -34,7 +34,6 @@ from ..data_management.physics import (
     calculate_tng_x_neutral,
 )
 from .snapshot_readers_base import SnapshotReader, SwiftReader, GadgetReader, Selection
-from .dataset_selections import IndexSelection
 from ..log import get_logger
 
 logger = get_logger()
@@ -452,11 +451,8 @@ class TNGReader(GadgetReader):
         dm_mass_raw = self.handler.read_attributes("Header")["MassTable"][1]
         dm_mass = dm_mass_raw * self.unit_conversions["mass"]
 
-        if isinstance(selection, IndexSelection):
-            n_particles = len(selection.indices)
-        else:
-            slab, mask = selection.local_slab(ptype), selection.local_mask(ptype)
-            n_particles = slab.stop - slab.start if mask is None else np.count_nonzero(mask)
+        slab, mask = selection.local_slab(ptype), selection.local_mask(ptype)
+        n_particles = slab.stop - slab.start if mask is None else np.count_nonzero(mask)
 
         return np.full(n_particles, dm_mass, dtype=self._dataset_dtype("mass"))
 

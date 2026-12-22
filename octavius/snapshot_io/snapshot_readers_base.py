@@ -30,8 +30,8 @@ import astropy.units as u
 
 # internal imports
 from .io_handler import IOHandler
-from .dataset_selections import RankSelection, SliceSelection, IndexSelection
-from ..data_management.parallel_reading import split_slab, generate_read_plan
+from .dataset_selections import RankSelection, SliceSelection
+from ..data_management.parallel_reading import split_slab
 from ..data_management.physics import (
     derive_stellar_age,
     calculate_temperature,
@@ -50,7 +50,7 @@ logger = get_logger()
 
 SWIFT_NO_GROUP = 2147483647  # SWIFT's FOFGroupIDs sentinel for particles in no group
 HALO_ID_PROVENANCE = "octavius_halo_finder"  # attribute marking snapshot halo IDs which Octavius wrote
-type Selection = SliceSelection | RankSelection | IndexSelection
+type Selection = SliceSelection | RankSelection
 
 
 class SnapshotReader(ABC):
@@ -200,42 +200,17 @@ class SnapshotReader(ABC):
         hdf5_name = self.dataset_map_overrides.get((ptype, dataset), self.dataset_map[dataset])
         column = self.column_indices.get(dataset)  # for metallicity cols
 
-        if isinstance(selection, IndexSelection):
-            values = self._read_indices(hdf5_group, hdf5_name, selection.indices, column)
-        else:
-            values = self.handler.read_slab(
-                hdf5_group, hdf5_name, selection.local_slab(ptype), column=column, dtype=self._dataset_dtype(dataset)
-            )
+        values = self.handler.read_slab(
+            hdf5_group, hdf5_name, selection.local_slab(ptype), column=column, dtype=self._dataset_dtype(dataset)
+        )
 
-            mask = selection.local_mask(ptype)
-            if mask is not None:
-                values = values[mask]
+        mask = selection.local_mask(ptype)
+        if mask is not None:
+            values = values[mask]
 
         conversion_factor = self._unit_conversion_factor(dataset, hdf5_group, hdf5_name)
 
         return self._convert_units(dataset=dataset, values=values, conversion_factor=conversion_factor)
-
-    # TODO: temporary, nuke after refactor
-    def _read_indices(self, hdf5_group: str, hdf5_name: str, indices: np.ndarray, column: int | None) -> np.ndarray:
-        """
-        Reads scattered particles by their sorted snapshot indices, in mini-slices.
-        """
-        with h5py.File(self.snapshot_path, "r") as f:
-            hdf5_dataset = f[hdf5_group][hdf5_name]
-            col_shape = () if column is not None else hdf5_dataset.shape[1:]
-            values = np.empty((len(indices),) + col_shape, dtype=hdf5_dataset.dtype)
-
-            position = 0
-            for read_slice, mask in generate_read_plan(idx_sorted=indices):
-                chunk = hdf5_dataset[read_slice] if column is None else hdf5_dataset[read_slice, column]
-
-                if mask is not None:
-                    chunk = chunk[mask]
-
-                values[position : position + len(chunk)] = chunk
-                position += len(chunk)  # analogous to offsets array
-
-        return values
 
     def _as_selection(self, ptype: str, selection: slice | Selection) -> Selection:
         """

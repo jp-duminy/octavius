@@ -202,7 +202,6 @@ class OctaviusConfig:
     kernel_type: str = "CUBIC"
     power_law_alpha: float = 1.0
     split_age: float = 0.01
-    _keep_spectra: bool = False  # used for standalone photometry, not in YAML file
 
     lx_bands: list[list[float]] = field(default_factory=lambda: [[0.5, 2.0]])  # keV: catalogue and spectral-fit bands
     lx_frame: str = "REST"  # spectral fits; REST: emitted between the energies (K-corrected); OBSERVED: observed

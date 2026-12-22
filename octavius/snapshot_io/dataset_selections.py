@@ -79,19 +79,6 @@ class RankSelection:
         return redistribute_data(local_data=values, redistribution_map=self.maps[ptype], comm=self.comm)
 
 
-# TODO: nuke this when done with the refactor
-@dataclass(frozen=True, slots=True)
-class IndexSelection:
-    """
-    Temporary for the Analyser.
-    """
-
-    indices: np.ndarray
-
-    def finalise(self, ptype: str, values: np.ndarray) -> np.ndarray:
-        return values
-
-
 def build_rank_selection(
     slabs: dict[str, slice],
     masks: dict[str, np.ndarray],

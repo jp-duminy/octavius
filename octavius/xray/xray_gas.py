@@ -22,7 +22,6 @@ from numba import njit, prange
 from .._core import DATASET_REGISTRY
 from .._core.elements import element_fraction_name
 from ..data_management.parallel_reading import split_slab
-from ..snapshot_io.dataset_selections import IndexSelection
 from .._core.pbcs import unwrap_positions
 from ..snapshot_io.dataset_selections import RankSelection
 from ..log import get_logger
@@ -99,26 +98,6 @@ def _flag_within_radius(positions: np.ndarray, centre: np.ndarray, radius: float
     return within
 
 
-def find_particles_within_radius(reader: SnapshotReader, ptype: str, centre: np.ndarray, radius: float) -> np.ndarray:
-    """
-    Searches the whole snapshot, a slab at a time, for the particles of one type within radius of centre (both in
-    comoving kpc). Returns the sorted snapshot indices of the particles found.
-
-    AI-generated: claude-opus-5-5
-    """
-    n_particles = reader.particle_counts[ptype]
-    boxsize = reader.simulation_attributes.boxsize
-    n_slabs = max(1, int(np.ceil(n_particles / PARTICLES_PER_POSITION_READ)))
-
-    found = []
-    for slab in split_slab(slice(0, n_particles), n_slabs):
-        positions = reader.read_dataset(ptype=ptype, dataset="pos", selection=slab)
-        within = _flag_within_radius(positions=positions, centre=centre, radius=radius, boxsize=boxsize)
-        found.append(slab.start + np.flatnonzero(within))
-
-    return np.concatenate(found).astype(np.int64)
-
-
 def readable_xray_columns(reader: SnapshotReader) -> list[str]:
     """
     The gas quantities to read: the required ones, plus the optional ones and element fractions in the snapshot.
@@ -131,27 +110,6 @@ def readable_xray_columns(reader: SnapshotReader) -> list[str]:
     defined = [name for name in optional if name in reader.dataset_map or ("gas", name) in reader.derived_columns]
 
     return XRAY_GAS_COLUMNS + [name for name in defined if reader.has_dataset(ptype="gas", dataset=name)]
-
-
-def read_physical_columns(
-    reader: SnapshotReader, ptype: str, columns: list[str], snapshot_indices: np.ndarray, centre: np.ndarray
-) -> dict[str, np.ndarray]:
-    """
-    Reads the columns of one ptype for the given (sorted) snapshot indices and converts them to physical units, with
-    positions unwrapped around centre (comoving kpc). Returns the columns keyed by Octavius name.
-
-    AI-generated: claude-opus-5-5
-    """
-    scale_factor = reader.simulation_attributes.scale_factor
-
-    data = reader.read_datasets(ptype=ptype, datasets=columns, selection=IndexSelection(snapshot_indices))
-
-    unwrap_positions(positions=data["pos"], centre=centre, boxsize=reader.simulation_attributes.boxsize)
-
-    for name in columns:
-        data[name] *= scale_factor ** DATASET_REGISTRY[name].a_exponent  # comoving to physical
-
-    return data
 
 
 def get_data_within_radius(

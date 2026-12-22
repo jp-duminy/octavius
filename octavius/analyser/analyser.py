@@ -66,7 +66,7 @@ def build_analyser(
     config: OctaviusConfig or None
         OctaviusConfig object. If not given, the config stored in the catalogue is used.
     snapshot_path: pathlib.Path or None
-        Path object pointing to the original, raw snapshot (overrides config field).
+        Path object pointing to a snapshot (overrides config field).
     enable_parallelism: bool
         Turns on MPI for the analyser. Multithreading is always used.
 

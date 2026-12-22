@@ -275,7 +275,7 @@ class OctaviusAnalyser:
         """
         return AnalysisPlan(analyser=self, group_indices=group_indices, group_type=group_type)
 
-    def compute_core_properties(self, group_indices: list[int] | np.ndarray, group_type: str) -> StageResult | None:
+    def compute_core_properties(self, group_indices: list[int] | np.ndarray, group_type: str) -> StageResult:
         """
         Runs the core properties routine for the groups (of one group type) specified by group_indices.
 
@@ -294,9 +294,7 @@ class OctaviusAnalyser:
         """
         return self.plan(group_indices, group_type).core_properties().run()
 
-    def compute_ptype_specific_properties(
-        self, group_indices: list[int] | np.ndarray, group_type: str
-    ) -> StageResult | None:
+    def compute_ptype_specific_properties(self, group_indices: list[int] | np.ndarray, group_type: str) -> StageResult:
         """
         Runs the particle-type specific properties routine for the groups (of one group type) specified by group_indices.
 
@@ -320,7 +318,7 @@ class OctaviusAnalyser:
         group_indices: list[int] | np.ndarray,
         keep_spectra: bool = False,
         orientation: str | np.ndarray | None = None,
-    ) -> StageResult | None:
+    ) -> StageResult:
         """
         Runs the photometry pipeline for the galaxies specified by group_indices, with optional rotation.
 

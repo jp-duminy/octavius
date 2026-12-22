@@ -74,7 +74,7 @@ def run_stages(
     stages: dict[str, Callable],
     group_indices: list[int] | np.ndarray,
     group_type: str,
-) -> StageResult | None:
+) -> StageResult:
     """
     Runs pipeline stages sequentially.
     """

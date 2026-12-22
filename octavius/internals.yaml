@@ -126,7 +126,9 @@ stages:
     outputs:
       - columns: ["mag_abs_{band}", "mag_abs_nodust_{band}", "mag_app_{band}", "mag_app_nodust_{band}"]
         over: {band: from_config:bands}  # helper methods exist to make this work (see photometry_tables.py)
+      
       - columns: ["luminosity_fir", "beta", "beta_nodust"]
+      - columns: ["spectra", "spectra_nodust", "wavelengths"]  # these are the analyser exclusives
 
   properties_sz:
     label: sz
@@ -558,6 +560,24 @@ output_columns:
     unit:        ""
     a_exp:       0
     description: "UV spectral slope (no dust attenutation)."
+
+  spectra:
+    dtype:       float64
+    unit:        "Lsun / Hz"
+    a_exp:       0
+    description: "Dust-attenuated spectrum."
+
+  spectra_nodust:
+    dtype:       float64
+    unit:        "Lsun / Hz"
+    a_exp:       0
+    description: "Spectrum (no dust attenuation)."
+
+  wavelengths:
+    dtype:       float64
+    unit:        "Angstrom"
+    a_exp:       0
+    description: "Rest-frame spectrum wavelengths (apply to all photometry spectra!)."
 
 membership_columns:
 

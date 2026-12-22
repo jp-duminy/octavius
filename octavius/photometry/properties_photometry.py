@@ -17,6 +17,7 @@ from astropy import units as u
 
 # internal imports
 from .._core import DATASET_REGISTRY
+from .._core.rotations import build_rotation_matrices
 from .dust_curves import (
     atten_calzetti,
     atten_conroy,
@@ -48,7 +49,15 @@ from .._core.datasets import INDEX
 logger = get_logger()
 
 
-def run_photometry(simulation_data: SimulationData, config: OctaviusConfig) -> None:
+# NOTE: photometry has a different signature to the other run functions
+# since they're optional, everything works out; I nonetheless tried a bunch of
+# other hacky methods to avoid this.
+def run_photometry(
+    simulation_data: SimulationData,
+    config: OctaviusConfig,
+    keep_spectra: bool = False,
+    orientation: str | np.ndarray | None = None,
+) -> None:
     """
     Top-level executor for photometry.
     """
@@ -63,7 +72,7 @@ def run_photometry(simulation_data: SimulationData, config: OctaviusConfig) -> N
     kernel_table = build_interpolation_table(
         n_bins=config.interpolation_bins, kernel_type=KERNEL_INT_MAP[config.kernel_type]
     )
-    los_axis = LOS_AXIS_MAP[config.viewing_axis]
+    los_axis = LOS_AXIS_MAP["Z"] if isinstance(orientation, str) else LOS_AXIS_MAP[config.viewing_axis]
 
     # construct dust curves
     wavelengths = photometry_table.wavelengths
@@ -214,11 +223,10 @@ def run_photometry(simulation_data: SimulationData, config: OctaviusConfig) -> N
         metallicities=photometry_table.metallicities,
     )
 
-    if "_rotation_matrices" in galaxies.columns:
-        use_rotation = True
-        rotation_matrices = galaxies["_rotation_matrices"]
+    use_rotation = orientation is not None
+    if use_rotation:
+        rotation_matrices = build_rotation_matrices(galaxies["L_baryon"], orientation)
     else:
-        use_rotation = False
         rotation_matrices = np.zeros((0, 3, 3))
 
     phot_constants = PhotometryConstants(
@@ -235,7 +243,7 @@ def run_photometry(simulation_data: SimulationData, config: OctaviusConfig) -> N
         use_grain_bins=use_grain_bins,
         use_two_phase=use_two_phase,
         use_rotation=use_rotation,
-        keep_spectra=config._keep_spectra,  # use for standalone photometry only
+        keep_spectra=keep_spectra,
         rotation_matrices=rotation_matrices,
     )
 
@@ -299,7 +307,7 @@ def run_photometry(simulation_data: SimulationData, config: OctaviusConfig) -> N
     results["beta"] = beta
     results["beta_nodust"] = beta_nodust
 
-    if config._keep_spectra:
+    if keep_spectra:
         results["spectra"] = spectra_dust
         results["spectra_nodust"] = spectra_nodust
 

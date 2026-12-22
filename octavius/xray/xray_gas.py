@@ -24,6 +24,7 @@ from .._core.elements import element_fraction_name
 from ..data_management.parallel_reading import split_slab
 from ..snapshot_io.dataset_selections import IndexSelection
 from .._core.pbcs import unwrap_positions
+from ..snapshot_io.dataset_selections import RankSelection
 from ..log import get_logger
 
 logger = get_logger()
@@ -151,3 +152,37 @@ def read_physical_columns(
         data[name] *= scale_factor ** DATASET_REGISTRY[name].a_exponent  # comoving to physical
 
     return data
+
+
+def get_data_within_radius(
+    reader: SnapshotReader, ptype: str, columns: list[str], centre: np.ndarray, radius: float
+) -> dict[str, np.ndarray]:
+    """
+    Reads the data within the specified `radius` from `centre` assuming a reordered snapshot.
+    """
+    n_particles = reader.particle_counts[ptype]
+    boxsize = reader.simulation_attributes.boxsize
+    n_slabs = max(1, int(np.ceil(n_particles / PARTICLES_PER_POSITION_READ)))
+
+    found = [reader.read_datasets(ptype, columns, slice(0, 0))]  # empty columns, in case nothing is in range
+    for slab in split_slab(slice(0, n_particles), n_slabs):
+        positions = reader.read_dataset(ptype, "pos", slab)
+        within = _flag_within_radius(positions=positions, centre=centre, radius=radius, boxsize=boxsize)
+        if np.any(within):
+            selection = RankSelection(
+                slabs={ptype: slab}, masks={ptype: within}, maps=None, comm=None, global_indices={}
+            )
+            found.append(reader.read_datasets(ptype, columns, selection))
+
+    return {name: np.concatenate([data[name] for data in found]) for name in columns}
+
+
+def convert_to_physical(data: dict[str, np.ndarray], reader: SnapshotReader, centre: np.ndarray) -> None:
+    """
+    Helper for converting in-place to comoving.
+    """
+    simulation = reader.simulation_attributes
+    unwrap_positions(positions=data["pos"], centre=centre, boxsize=simulation.boxsize)
+
+    for name, values in data.items():
+        values *= simulation.scale_factor ** DATASET_REGISTRY[name].a_exponent  # in place

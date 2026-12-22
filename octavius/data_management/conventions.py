@@ -130,6 +130,7 @@ class OctaviusConfig:
 
     precision: str = "DOUBLE"
     n_io_chunks: int = 10
+    particles_per_chunk: int = 50_000_000  # for analyser
     stages: dict[str, bool] = field(
         default_factory=lambda: {
             "find_galaxies": True,

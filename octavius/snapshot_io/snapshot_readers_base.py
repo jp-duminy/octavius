@@ -151,11 +151,22 @@ class SnapshotReader(ABC):
 
         return f"'{dataset}' is not available for {ptype} in the snapshot."
 
-    def read_datasets(self, ptype: str, datasets: Iterable[str], selection: slice | Selection) -> dict[str, np.ndarray]:
+    def read_datasets(
+        self, ptype: str, datasets: Iterable[str], selection: slice | Selection | list[Selection]
+    ) -> dict[str, np.ndarray]:
         """
         Reads particle datasets from the HDF5 file, returning it as an ndarray converted into
         internal code units and appropriate dtype, masked to the rank's allocation.
         """
+        # if it comes in as ordered list of per-group selections, concatenate the slices
+        if isinstance(selection, list):
+            parts = [self.read_datasets(ptype, datasets, part) for part in selection]
+            result = {
+                name: np.concatenate([part.pop(name) for part in parts]) for name in list(parts[0])
+            }  # pop deletes after return
+
+            return result
+
         selection = self._as_selection(ptype, selection)
         result: dict[str, np.ndarray] = {}
 

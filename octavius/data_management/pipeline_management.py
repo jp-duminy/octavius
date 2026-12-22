@@ -213,7 +213,7 @@ def load_stage_columns(
     reader: SnapshotReader,
     stage: PipelineStage,
     config: OctaviusConfig,
-    selection: RankSelection,
+    selection: RankSelection | list[RankSelection],
 ) -> None:
     """
     Automatically loads data into the ParticleStores depending on what was declared
@@ -341,7 +341,7 @@ def _load_columns(
     reader: SnapshotReader,
     spec: dict[str, frozenset[str]],
     optional: bool,
-    selection: RankSelection,
+    selection: RankSelection | list[RankSelection],
 ) -> None:
     """
     Loads requested columns from the snapshot.

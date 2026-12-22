@@ -370,7 +370,9 @@ class TNGReader(GadgetReader):
         ptype, slab = ptype, slab
         raise ValueError("Snapshot halo IDs do not exist in TNG snapshots.")
 
-    def read_datasets(self, ptype: str, datasets: Iterable[str], selection: slice | Selection) -> dict[str, np.ndarray]:
+    def read_datasets(
+        self, ptype: str, datasets: Iterable[str], selection: slice | Selection | list[Selection]
+    ) -> dict[str, np.ndarray]:
         """
         Overrides to use the cache.
         """

@@ -44,7 +44,6 @@ CONFIG_FIELDS = frozenset(
 FILEPATHS = frozenset({"snapshot_path", "output_dir", "halo_catalogue_path", "photometry_table_path"})
 VALID_SIM_TYPES = frozenset({"SIMBA", "SIMBA-C", "SWIFT-KIARA", "SWIFT-EAGLE", "SWIFT-COLIBRE", "TNG"})
 VALID_HALO_CATS = frozenset({"SNAPSHOT", "AHF", "HBT-HERONS", "SUBFIND", "FOF", "SNAP_OR_FOF", "OCTAVIUS"})
-FOF_HALO_SOURCES = frozenset({"FOF", "SNAP_OR_FOF"})  # sources which may run the built-in FOF halo finder
 VALID_HALO_CENTRES = frozenset({"MIN_POT", "COM", "SHRINKING_SPHERE"})
 VALID_EXT_LAWS = frozenset(
     {"COMPOSITE", "POWER_LAW", "CARDELLI", "CONROY", "CALZETTI", "MIX_CALZ_MW", "SMC", "LMC", "GRAIN_BINS"}
@@ -110,14 +109,16 @@ class OctaviusConfig:
     Notes
     -----
 
-    - 'halo_b' is the linking length of the built-in FOF halo finder (halo_id_source: FOF), in units of the mean DM interparticle separation. This is usually set to 0.2.
-    - 'halo_linking_length_ckpc' and 'linking_length_ckpc' (fof6d) optionally set the FOF halo and galaxy linking lengths directly in comoving kpc, overriding 'halo_b' and 'b'. They are needed for zoom simulations, where the mean interparticle separation from the box size and particle count is far larger than the high-resolution spacing.
-    - 'halo_attach_ptypes' lists the baryonic ptypes which the FOF halo finder attaches to haloes (all of them if None); unlisted ptypes are given no halo.
-    - 'write_halo_ids' writes the FOF HaloIDs back into the snapshot (in its own halo ID dataset), so later runs can use halo_id_source: SNAPSHOT or SNAP_OR_FOF instead of repeating the halo finding.
-    - 'min_dm_per_halo_to_store' is the smallest halo (in DM particles) written to the snapshot with write_halo_ids; it defaults to min_dm_per_halo and may only be lower, so later runs can lower min_dm_per_halo. The analysis itself always uses min_dm_per_halo.
+    - 'halo_b' is the linking length of the built-in FOF halo finder (halo_id_source: FOF), in units of the mean
+        DM interparticle separation. This is usually set to 0.2.
+    - 'halo_linking_length_ckpc' and 'linking_length_ckpc' (fof6d) optionally set the FOF halo and galaxy linking
+        lengths directly in comoving kpc, overriding 'halo_b' and 'b'. They are needed for zoom simulations, where the
+        mean interparticle separation from the box size and particle count is far larger than the high-resolution spacing.
     - FRAD is the radiative efficiency (in the accretion formula, usually 0.1).
     - MU is the mean molecular weight (in the virial scaling formulae, usually 0.6)
-    - n_io_chunks does not represent chunking through the full pipeline, rather, chunking on reading datasets. This is to alleviate stress on filesystems from multiple ranks simultaneously requesting multi-GB reads, but in practice leaving this at 10 is fine.
+    - n_io_chunks does not represent chunking through the full pipeline, rather, chunking on reading datasets.
+        This is to alleviate stress on filesystems from multiple ranks simultaneously requesting multi-GB reads, but
+        in practice leaving this at 10 is fine.
     """
 
     # NOTE: since config is frozen (immutable) the dicts (default mutable) must be created with field(default_factory)
@@ -186,8 +187,6 @@ class OctaviusConfig:
     halo_b: float = 0.2
     halo_linking_length_ckpc: float | None = None  # None means halo_b * mean DM interparticle separation
     halo_attach_ptypes: list[str] | None = None  # None attaches all baryonic ptypes
-    write_halo_ids: bool = False
-    min_dm_per_halo_to_store: int | None = None  # None means min_dm_per_halo
 
     bands: list[str] = field(default_factory=lambda: ["all"])
     extinction_law: str = "COMPOSITE"
@@ -286,20 +285,6 @@ class OctaviusConfig:
                 f"'{self.halo_id_source}' is not currently supported for '{self.simulation_type}'; "
                 f"please select from {', '.join(sorted(valid_sources))}."
             )
-
-        if self.write_halo_ids and self.halo_id_source not in FOF_HALO_SOURCES:
-            raise ValueError(
-                f"'write_halo_ids' only applies to FOF halo finding, not halo_id_source '{self.halo_id_source}'."
-            )
-        if self.min_dm_per_halo_to_store is None:
-            object.__setattr__(self, "min_dm_per_halo_to_store", self.min_dm_per_halo)
-        if not 0 <= self.min_dm_per_halo_to_store <= self.min_dm_per_halo:
-            raise ValueError(
-                f"'min_dm_per_halo_to_store' ({self.min_dm_per_halo_to_store}) must be between 0 and "
-                f"'min_dm_per_halo' ({self.min_dm_per_halo})."
-            )
-        if self.write_halo_ids and sim_prefix == "TNG":
-            raise ValueError("'write_halo_ids' is not supported for TNG, whose snapshots have no halo ID datasets.")
 
         # without a photometry table of their own, users get the Chabrier (2003) IMF table shipped with Octavius
         if self.stages.get("photometry", False) and self.photometry_table_path is None:

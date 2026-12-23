@@ -66,4 +66,6 @@ nitpick_ignore = [
     ("py:class", "SnapshotReader"),
     ("py:class", "octavius.data_management.pipeline_management.Internals"),
     ("py:class", "np.ndarray"),
+    ("py:class", "Internals"),
+    ("py:class", "Comm"),
 ]

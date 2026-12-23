@@ -5,7 +5,7 @@ Internal agnostic halo source infrastructure, for passing to the likewise-agnost
 """
 
 # type checking (semantic)
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ..data_management import OctaviusConfig
@@ -97,8 +97,6 @@ def build_halo_source(config: OctaviusConfig, reader: SnapshotReader) -> HaloSou
             reader=reader,
             b=config.halo_b,
             linking_length=config.halo_linking_length_ckpc,
-            # when storing haloes, keep the smaller ones too; the analysis still drops those below min_dm_per_halo
-            min_members=config.min_dm_per_halo_to_store if config.write_halo_ids else config.min_dm_per_halo,
             attach_ptypes=config.halo_attach_ptypes,
         )
 
@@ -177,13 +175,6 @@ class HaloSource(ABC):
         slabs, and the total number of field haloes. Only sources with collective = True implement this.
         """
         raise NotImplementedError(f"{type(self).__name__} does not find halo IDs collectively.")
-
-    def snapshot_attributes(self) -> dict[str, Any] | None:
-        """
-        For sources which find haloes themselves: the provenance attributes stored alongside their halo IDs when
-        written back to the snapshot (write_halo_ids). None for sources whose halo IDs should not be written back.
-        """
-        return None
 
     @abstractmethod
     def read_halo_ids(self, ptypes: list[str]) -> HaloAssignments:

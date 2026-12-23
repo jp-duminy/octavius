@@ -6,7 +6,7 @@ the snapshot itself, so no external catalogue is required.
 """
 
 # type checking (semantic)
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ..snapshot_io import SnapshotReader
@@ -22,9 +22,7 @@ import numpy as np
 # internal imports
 from .halo_data_structures import HaloSource, HaloAssignments, SubhaloInformation, distribute_ids
 from ..halo_finding import find_fof_haloes, find_fof_haloes_serial
-from ..snapshot_io.snapshot_readers_base import HALO_ID_PROVENANCE
 from ..log import get_logger
-from ..version import __version__
 from .._core.datasets import ID
 
 logger = get_logger()
@@ -120,19 +118,6 @@ class FOFHaloSource(HaloSource):
         self._finish(halo_ids, ptypes, attached, t_start, t_read_dm, baryon_pos, timings, n_haloes, comm, slabs)
 
         return halo_ids, n_haloes
-
-    def snapshot_attributes(self) -> dict[str, Any]:
-        """
-        Provenance stored with the halo IDs if they are written back to the snapshot.
-        """
-        return {
-            HALO_ID_PROVENANCE: "FOF",
-            "octavius_version": __version__,
-            "halo_b": self.b,
-            "halo_linking_length_ckpc": self.linking_length if self.linking_length is not None else "None",
-            "min_dm_per_halo": self.min_members,
-            "halo_attach_ptypes": ",".join(self.attach_ptypes) if self.attach_ptypes is not None else "gas,star,bh",
-        }
 
     def _start(self, ptypes: list[str]) -> list[str]:
         """

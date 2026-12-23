@@ -196,9 +196,7 @@ class SnapshotReader(ABC):
         hdf5_name = self.dataset_map_overrides.get((ptype, dataset), self.dataset_map[dataset])
         column = self.column_indices.get(dataset)  # for metallicity cols
 
-        values = self.handler.read_slab(
-            hdf5_group, hdf5_name, selection.local_slab(ptype), column=column, dtype=self._dataset_dtype(dataset)
-        )
+        values = self.handler.read_slab(hdf5_group, hdf5_name, selection.local_slab(ptype), column=column)
 
         mask = selection.local_mask(ptype)
         if mask is not None:

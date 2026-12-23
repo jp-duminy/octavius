@@ -737,7 +737,7 @@ def test_remove_wind_dust() -> None:
     np.testing.assert_array_equal(grain_masses[1], [3.0, 4.0])
 
 
-def test_grain_bins_on_mock_catalogue(mock_catalogue: h5py.File) -> None:
+def test_grain_bins_on_mock_catalogue(mock_catalogue: h5py.File, reordered_snapshot: Path) -> None:
     """
     Runs the GRAIN_BINS photometry stage of the mock SWIFT-KIARA catalogue with uniform dust, two-phase dust and
     without the wind dust, and its extinction curves. The mock galaxies hold no gas (it is far below the dense-gas
@@ -747,7 +747,7 @@ def test_grain_bins_on_mock_catalogue(mock_catalogue: h5py.File) -> None:
     AI-generated: claude-opus-5-5
     """
     cat = load_catalogue(Path(mock_catalogue.filename))
-    analyser = build_analyser(catalogue=cat)
+    analyser = build_analyser(catalogue=cat, snapshot_path=reordered_snapshot)
     sim = analyser._reader.simulation_attributes
     if sim.dust_grain_radii is None:  # only the KIARA snapshot has grain bins
         cat.close()

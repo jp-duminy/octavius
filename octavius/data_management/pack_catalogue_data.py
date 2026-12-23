@@ -26,8 +26,8 @@ import h5py
 import numpy as np
 
 # internal imports
+from .._core.datasets import INDEX
 from .conventions import (
-    DTYPES,
     OctaviusConfig,
 )
 from ..log import get_logger
@@ -129,7 +129,7 @@ def construct_membership_arrays(
             offsets, sorted_local = group_store.csr_membership[ptype]
 
             # sort indices into increasing order so the original snapshot can be indexed hassle-free
-            sorted_indices = indices[ptype][sorted_local].astype(DTYPES["csr_indices"])
+            sorted_indices = indices[ptype][sorted_local].astype(INDEX)
             for g in range(
                 len(offsets) - 1
             ):  # the alternative to a python loop would be memory-unfriendly (this is particle-level)
@@ -139,7 +139,7 @@ def construct_membership_arrays(
 
             result[group_name][ptype] = MembershipArrays(
                 indices=sorted_indices,  # sort so users can fancy-index original snapshot
-                offsets=offsets.astype(DTYPES["csr_offsets"]),
+                offsets=offsets.astype(INDEX),
             )
 
     logger.info("Successfully constructed particle-level membership arrays.")
@@ -236,16 +236,7 @@ def write_catalogue_headers(
 
         # config parameters
         config_group = metadata.create_group("config_parameters")
-
-        for key, value in asdict(config).items():
-            if isinstance(value, dict):
-                subgroup = config_group.create_group(key)
-                for sub_key, sub_value in value.items():
-                    subgroup.attrs[sub_key] = sub_value
-            elif isinstance(value, Path) or value is None:
-                config_group.attrs[key] = str(value)
-            else:
-                config_group.attrs[key] = value
+        write_config(config_group=config_group, config=config)
 
         # cosmology (+ mis)
         header = f.create_group("header")
@@ -256,6 +247,21 @@ def write_catalogue_headers(
             dataset.attrs["unit"] = meta.unit
             dataset.attrs["description"] = meta.description
             dataset.attrs["a_exp"] = meta.a_exp
+
+
+def write_config(config_group: h5py.Group, config: OctaviusConfig) -> None:
+    """
+    Writes the `OctaviusConfig` into its specified HDF5 group.
+    """
+    for key, value in asdict(config).items():
+        if isinstance(value, dict):
+            subgroup = config_group.create_group(key)
+            for sub_key, sub_value in value.items():
+                subgroup.attrs[sub_key] = sub_value
+        elif isinstance(value, Path) or value is None:
+            config_group.attrs[key] = str(value)
+        else:
+            config_group.attrs[key] = value
 
 
 def _get_git_commit() -> str | None:

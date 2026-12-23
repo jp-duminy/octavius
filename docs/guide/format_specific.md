@@ -41,7 +41,6 @@ Subhaloes can be identified with the `depth` column in `halo_data`: the column i
 
 - Under MPI, the log reports how evenly the DM particles are split between ranks, and warns if some ranks are idle or one rank holds more than twice its share (a dense region cannot be split into slabs thinner than two cells).
 
-- With `write_halo_ids`, ranks write their share of the halo IDs to the snapshot one after another; this is a one-off cost of writing 8 bytes per particle. For multi-file SWIFT snapshots the halo IDs are stored as ordinary datasets in the virtual-dataset file, not in the individual files.
 
 ### SUBFIND
 

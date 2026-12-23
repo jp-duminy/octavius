@@ -30,7 +30,7 @@ import h5py
 import numpy as np
 
 # internal imports
-from ..utils import guarded_divide
+from .._core.arithmetic import guarded_divide
 from .aggregate_helpers import sum_per_group
 
 APEC_TABLE = "apec_emissivity_v3.h5"

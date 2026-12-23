@@ -5,10 +5,11 @@ Internal agnostic halo source infrastructure, for passing to the likewise-agnost
 """
 
 # type checking (semantic)
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ..data_management import SnapshotReader, OctaviusConfig
+    from ..data_management import OctaviusConfig
+    from ..snapshot_io import SnapshotReader
     from mpi4py.MPI import Comm
 
 # default libraries
@@ -22,6 +23,7 @@ from numba import njit
 # internal imports
 from ..data_management import generate_slabs
 from ..log import get_logger
+from .._core.datasets import INDEX
 
 logger = get_logger()
 
@@ -52,7 +54,6 @@ class SubhaloInformation:
     - host_field_ids: top-level HaloID
     - parent_index: immediate parent subhalo index
     - depth: the level of nesting, always >=1
-    - n_bound: the number of bound particles (inclusive)
     - original_sub_ids: the original finder IDs
     """
 
@@ -60,7 +61,6 @@ class SubhaloInformation:
     parent_index: np.ndarray  # immediate parent subhalo index
     depth: np.ndarray  # >= 1
     global_index: np.ndarray
-    n_bound: np.ndarray
     original_sub_ids: np.ndarray | None = None
 
 
@@ -76,6 +76,12 @@ def build_halo_source(config: OctaviusConfig, reader: SnapshotReader) -> HaloSou
         logger.info("Using snapshot haloes.")
         return SnapshotHaloSource(reader=reader)
 
+    elif id_source == "OCTAVIUS":  # the one and only
+        from .octavius import OctaviusHaloSource
+
+        logger.info("Using the halo assignments octavius wrote into the reordered snapshot.")
+        return OctaviusHaloSource(reader=reader)
+
     elif id_source in ("FOF", "SNAP_OR_FOF"):
         from .fof import FOFHaloSource
 
@@ -90,9 +96,8 @@ def build_halo_source(config: OctaviusConfig, reader: SnapshotReader) -> HaloSou
         return FOFHaloSource(
             reader=reader,
             b=config.halo_b,
+            min_members=config.min_dm_per_halo,
             linking_length=config.halo_linking_length_ckpc,
-            # when storing haloes, keep the smaller ones too; the analysis still drops those below min_dm_per_halo
-            min_members=config.min_dm_per_halo_to_store if config.write_halo_ids else config.min_dm_per_halo,
             attach_ptypes=config.halo_attach_ptypes,
         )
 
@@ -121,6 +126,13 @@ def build_halo_source(config: OctaviusConfig, reader: SnapshotReader) -> HaloSou
 
         assert config.simulation_type == "TNG", f"{config.simulation_type} not supported with SUBFIND."
 
+        if reader.handler.has_path("octavius"):
+            raise ValueError(
+                f"{reader.snapshot_path.name} is an octavius-reordered snapshot, which is unfortunately incompatible with the original"
+                "SUBFIND assignments which rely on indexing. If you want to use the SUBFIND catalogue, please revert the snapshot ordering,"
+                "which octavius can do for you."
+            )
+
         logger.info("Using SUBFIND haloes.")
         logger.info(f"Finding SUBFIND catalogue at {config.halo_catalogue_path}")
 
@@ -135,8 +147,8 @@ def build_contiguous_id_lookup(ids: np.ndarray) -> np.ndarray:
     Thin wrapper around np.searchsorted which returns an array of the indices which would remap a (sub)halo_id array to be contiguous
     """
     unique_ids = np.unique(ids[ids != -1])
-    lookup = np.full(shape=unique_ids.max() + 1, fill_value=-1, dtype=np.int64)
-    lookup[unique_ids] = np.arange(len(unique_ids), dtype=np.int64)
+    lookup = np.full(shape=unique_ids.max() + 1, fill_value=-1, dtype=INDEX)
+    lookup[unique_ids] = np.arange(len(unique_ids), dtype=INDEX)
 
     return lookup
 
@@ -164,13 +176,6 @@ class HaloSource(ABC):
         slabs, and the total number of field haloes. Only sources with collective = True implement this.
         """
         raise NotImplementedError(f"{type(self).__name__} does not find halo IDs collectively.")
-
-    def snapshot_attributes(self) -> dict[str, Any] | None:
-        """
-        For sources which find haloes themselves: the provenance attributes stored alongside their halo IDs when
-        written back to the snapshot (write_halo_ids). None for sources whose halo IDs should not be written back.
-        """
-        return None
 
     @abstractmethod
     def read_halo_ids(self, ptypes: list[str]) -> HaloAssignments:
@@ -312,7 +317,7 @@ def distribute_ids(
                 comm.Send(global_ids[ptype][all_slabs[dest][ptype]], dest=dest, tag=ptype_index)
 
         else:
-            memory_block = np.empty(slab_length, dtype=np.int64)
+            memory_block = np.empty(slab_length, dtype=INDEX)
             comm.Recv(memory_block, source=0, tag=ptype_index)  # ranks wait to receive their local IDs
             local_halo_ids[ptype] = memory_block  # memory block is now filled with global IDs from comm.Send
 
@@ -325,7 +330,7 @@ def compute_depths(parent_ids: np.ndarray, max_allowed_depth: int = 15) -> np.nd
     Uses the parent_id array to return a corresponding depths array where depth=1 means its immediate parent is the field halo.
     """
     n_subhaloes = len(parent_ids)
-    depths = np.empty(n_subhaloes, dtype=np.int64)
+    depths = np.empty(n_subhaloes, dtype=INDEX)
 
     for idx in range(n_subhaloes):
         current = idx

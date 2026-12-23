@@ -17,7 +17,8 @@ from tests.validation.output_validation import (
     validate_halo_membership,
     validate_mass_budget,
 )
-from octavius import load_catalogue, build_analyser, OctaviusConfig
+from octavius import load_catalogue, build_analyser, load_results, OctaviusConfig
+from octavius._core.datasets import TOTALS
 
 CONFIG_PATH = Path(__file__).parent.parent / "octavius" / "config.yaml"
 
@@ -127,25 +128,24 @@ def test_loader(mock_catalogue: h5py.File) -> None:
     cat.close()
 
 
-def test_get_particle_data(mock_catalogue: h5py.File) -> None:
+def test_get_particle_data(mock_catalogue: h5py.File, reordered_snapshot: Path) -> None:
     """
     Tests whether the analyser returns the right particle values for groups in the catalogue.
-
-    AI-generated: claude-opus-5-5
     """
     cat = load_catalogue(Path(mock_catalogue.filename))
-    analyser = build_analyser(catalogue=cat)  # uses the config stored in the catalogue
+    analyser = build_analyser(catalogue=cat, snapshot_path=reordered_snapshot)
 
     # one galaxy: compare against reading the whole snapshot dataset and indexing it ourselves
     star_mass = analyser.get_particle_data(name="mass", ptype="star", group_index=0)
-    all_star_mass = analyser._reader.read_full_dataset(ptype="star", dataset="mass")
+    original_reader = build_analyser(catalogue=cat)._reader
+    all_star_mass = original_reader.read_dataset("star", "mass", selection=slice(None))
     snapshot_indices = cat.galaxies.get_particle_indices(ptype="star", group_index=0)
     np.testing.assert_allclose(star_mass, all_star_mass[snapshot_indices])
 
     # the summed particle masses should match the catalogue stellar mass
     catalogue_star_mass = cat.galaxies.get_dataset("mass_star", to_units="Msun", to_physical=True)
     star_mass_kg = analyser.get_particle_data(name="mass", ptype="star", group_index=0, to_units="kg")
-    np.testing.assert_allclose(star_mass_kg.sum(), catalogue_star_mass[0] * 1.98841e30, rtol=1e-4)
+    np.testing.assert_allclose(star_mass_kg.sum(dtype=TOTALS), catalogue_star_mass[0] * 1.98841e30, rtol=1e-4)
 
     # several groups, including a repeated one (groups can share particles)
     values, offsets = analyser.get_particle_data(name="mass", ptype="star", group_index=[0, 0])
@@ -174,3 +174,24 @@ def test_config_from_catalogue(mock_catalogue: h5py.File) -> None:
     # a photometry table which cannot be found turns off photometry
     config = OctaviusConfig.from_catalogue(mock_catalogue.filename, photometry_table_path="/does/not/exist.hdf5")
     assert config.stages["photometry"] is False
+
+
+def test_analyser_results(mock_catalogue: h5py.File, reordered_snapshot: Path, tmp_path: Path) -> None:
+    """
+    Tests whether the `StageResult` from the analyser and what it saved to disc come back exactly equal.
+    """
+    cat = load_catalogue(Path(mock_catalogue.filename))
+    analyser = build_analyser(catalogue=cat, snapshot_path=reordered_snapshot)
+    results_path = tmp_path / "results.hdf5"
+
+    plan = analyser.plan(group_indices=[0], group_type="galaxies").photometry(keep_spectra=True, orientation="side-on")
+    result = plan.run(output_path=results_path, run_name="side_on")
+    loaded = load_results(results_path, "side_on")
+
+    assert loaded.group_type == result.group_type
+    np.testing.assert_array_equal(loaded.group_indices, result.group_indices)
+    assert set(loaded.keys()) == set(result.keys())
+    for name in result.keys():
+        np.testing.assert_array_equal(loaded[name], result[name])
+
+    cat.close()

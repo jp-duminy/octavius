@@ -12,7 +12,7 @@ import pytest
 
 from octavius.data_management import OctaviusConstants
 from octavius.data_management.conventions import OctaviusConfig
-from octavius.data_management.snapshot_readers import build_reader
+from octavius.snapshot_io import build_reader
 from octavius.utils.generate_snapshots import generate_simba_snapshot, generate_swift_snapshot, generate_tng_snapshot
 
 CONFIG_PATH = Path(__file__).parent.parent / "octavius" / "config.yaml"
@@ -35,14 +35,7 @@ def read_all(reader, ptype: str, dataset: str) -> np.ndarray:
     """
     Reads a whole dataset through the pipeline read path (one rank, every particle kept).
     """
-    n = reader.particle_counts[ptype]
-    reader.slabs, reader.masks, reader.maps, reader.comm = (
-        {ptype: slice(0, n)},
-        {ptype: np.ones(n, dtype=bool)},
-        None,
-        None,
-    )
-    return reader.read_dataset(ptype=ptype, dataset=dataset)
+    return reader.read_dataset(ptype, dataset, slice(None))
 
 
 def test_swift_negative_sfrs_are_zeroed(tmp_path: Path) -> None:
@@ -75,8 +68,11 @@ def test_derived_columns_are_per_reader(tmp_path: Path) -> None:
     simba = make_reader(simba_path, "SIMBA")
     swift = make_reader(swift_path, "SWIFT-KIARA")
 
-    assert "sfr" in swift.derived_columns and "sfr" not in simba.derived_columns
-    assert "mass_HI" in simba.derived_columns and "mass_HI" not in swift.derived_columns  # KIARA stores HI masses
+    assert ("gas", "sfr") in swift.derived_columns and "sfr" not in simba.derived_columns
+    assert (
+        "gas",
+        "mass_HI",
+    ) in simba.derived_columns and "mass_HI" not in swift.derived_columns  # KIARA stores HI masses
 
 
 def test_element_fractions(tmp_path: Path) -> None:

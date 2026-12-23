@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .conventions import OctaviusConfig
-    from .snapshot_readers import SnapshotReader
+    from ..snapshot_io import SnapshotReader
     from .data_structures import ParticleStore
 
 # default libraries
@@ -19,6 +19,8 @@ from yaml import safe_load
 from pathlib import Path
 from itertools import product
 
+# internal imports
+from ..snapshot_io.dataset_selections import RankSelection
 from ..log import SAME_ON_ALL_RANKS, get_logger
 
 logger = get_logger()
@@ -211,13 +213,22 @@ def load_stage_columns(
     reader: SnapshotReader,
     stage: PipelineStage,
     config: OctaviusConfig,
+    selection: RankSelection | list[RankSelection],
 ) -> None:
     """
     Automatically loads data into the ParticleStores depending on what was declared
     for the stage in internals.yaml.
     """
-    _load_columns(particles=particles, reader=reader, spec=stage.needs_particle_columns, optional=False)
-    _load_columns(particles=particles, reader=reader, spec=stage_optional_columns(stage, config), optional=True)
+    _load_columns(
+        particles=particles, reader=reader, spec=stage.needs_particle_columns, optional=False, selection=selection
+    )
+    _load_columns(
+        particles=particles,
+        reader=reader,
+        spec=stage_optional_columns(stage, config),
+        optional=True,
+        selection=selection,
+    )
 
 
 def stage_optional_columns(stage: PipelineStage, config: OctaviusConfig) -> dict[str, frozenset[str]]:
@@ -330,6 +341,7 @@ def _load_columns(
     reader: SnapshotReader,
     spec: dict[str, frozenset[str]],
     optional: bool,
+    selection: RankSelection | list[RankSelection],
 ) -> None:
     """
     Loads requested columns from the snapshot.
@@ -343,15 +355,15 @@ def _load_columns(
             if target not in particles:  # if users are disabling things in the config
                 continue
 
-            for column in sorted(
-                columns
-            ):  # sorted() is essential otherwise ranks desynchronise and crash (read different datasets)
-                if column in particles[target]:  # if already present on the ParticleStore
-                    continue
-                if optional and not reader.has_dataset(target, column):
-                    continue
+            # sorted() is essential otherwise ranks desynchronise and crash (read different datasets)
+            to_read = [
+                column
+                for column in columns
+                if column not in particles[target] and (not optional or reader.has_dataset(target, column))
+            ]
 
-                particles[target][column] = reader.read_dataset(ptype=target, dataset=column)
+            for column, values in reader.read_datasets(target, to_read, selection).items():
+                particles[target][column] = values
 
 
 def resolve_over(over: dict[str, list | str], config: OctaviusConfig) -> dict[str, list[str]]:

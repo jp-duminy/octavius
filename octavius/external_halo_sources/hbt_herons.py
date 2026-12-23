@@ -23,7 +23,7 @@ can get subhaloes with no field halo in the HERONS catalogues.
 from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
-    from ..data_management import SnapshotReader
+    from ..snapshot_io import SnapshotReader
     from mpi4py.MPI import Comm
 
 # default libraries
@@ -45,6 +45,7 @@ from .halo_data_structures import (
     apply_lookup,
 )
 from ..log import get_logger
+from .._core.datasets import INDEX
 
 logger = get_logger()
 
@@ -58,7 +59,6 @@ class HeronsCatalogue(NamedTuple):
     host_halo_ids: np.ndarray  # this is the FOFGroupID, which we treat as field haloes
     depth: np.ndarray  # depth ascending where 0 is a field halo
     nested_parent_track_id: np.ndarray
-    n_bound: np.ndarray
 
 
 class HeronsLookups(NamedTuple):
@@ -105,7 +105,7 @@ class HeronsHaloSource(HaloSource):
         n_field = len(field_indices)
 
         # build a lookup from HostHaloIDs (FOFGroupIDs) to contiguous 0-indexed field IDs
-        field_lookup = np.full(shape=np.max(host_halo_ids) + 1, fill_value=-1, dtype=np.int64)
+        field_lookup = np.full(shape=np.max(host_halo_ids) + 1, fill_value=-1, dtype=INDEX)
         non_orphan = host_halo_ids[field_indices] >= 0  # where haloes have valid FOFGroupIDs
 
         # filter fields to non-orphans -> filter hosts to fields -> assign non-orphan 0-indexed field IDs
@@ -118,14 +118,14 @@ class HeronsHaloSource(HaloSource):
         sub_indices = np.flatnonzero(sub_mask)
         n_sub = len(sub_indices)
         track_ids = self._catalogue.track_ids
-        sub_lookup = np.full(shape=np.max(track_ids) + 1, fill_value=-1, dtype=np.int64)
+        sub_lookup = np.full(shape=np.max(track_ids) + 1, fill_value=-1, dtype=INDEX)
 
         sub_lookup[track_ids[sub_indices]] = np.arange(n_sub)
 
         # also: lone, wandering subhaloes (https://hbt-herons.strw.leidenuniv.nl/algorithm/host_haloes/#hostless-subhaloes)
         promoted_mask = (self._catalogue.depth > 0) & (host_halo_ids == -1)
         promoted_indices = np.flatnonzero(promoted_mask)
-        track_to_field = np.full(shape=np.max(track_ids) + 1, fill_value=-1, dtype=np.int64)
+        track_to_field = np.full(shape=np.max(track_ids) + 1, fill_value=-1, dtype=INDEX)
         track_to_field[track_ids[promoted_indices]] = np.searchsorted(field_indices, promoted_indices)
         # also applies to field orphans
         field_orphan_indices = field_indices[~non_orphan]
@@ -162,7 +162,7 @@ class HeronsHaloSource(HaloSource):
         for (
             ptype
         ) in ptypes:  # to sort the ids we first need all ptypes present to cover all HaloIDs to avoid desync issues
-            snapshot_pids = self.reader.read_particle_ids(ptype=ptype)
+            snapshot_pids = self.reader.read_particle_ids(ptype=ptype, selection=slice(None))
 
             ptype_field_ids, ptype_sub_ids = match_herons_particle_ids(
                 snapshot_pids=snapshot_pids,
@@ -223,8 +223,7 @@ class HeronsHaloSource(HaloSource):
         host_field_ids = apply_lookup(ids=self._catalogue.host_halo_ids[sub_mask], lookup=self._lookups.field_lookup)
         parent_index = apply_lookup(self._catalogue.nested_parent_track_id[sub_mask], lookup=self._lookups.sub_lookup)
         depth = self._catalogue.depth[sub_mask]
-        global_index = np.arange(self._lookups.n_sub, dtype=np.int64)
-        n_bound = self._catalogue.n_bound[sub_mask]
+        global_index = np.arange(self._lookups.n_sub, dtype=INDEX)
         original_sub_ids = self._catalogue.track_ids[sub_mask]
 
         subhalo_info = SubhaloInformation(
@@ -232,7 +231,6 @@ class HeronsHaloSource(HaloSource):
             parent_index=parent_index,
             depth=depth,
             global_index=global_index,
-            n_bound=n_bound,
             original_sub_ids=original_sub_ids,
         )
 
@@ -279,8 +277,8 @@ def match_herons_particle_ids(
     )  # prevent OOB index when max(snapshot_pids) > max(herons_pids)
     matched = sorted_herons_pids[insertion_idx] == snapshot_pids
 
-    field_ids = np.full(shape=len(snapshot_pids), fill_value=-1, dtype=np.int64)
-    sub_ids = np.full(shape=len(snapshot_pids), fill_value=-1, dtype=np.int64)
+    field_ids = np.full(shape=len(snapshot_pids), fill_value=-1, dtype=INDEX)
+    sub_ids = np.full(shape=len(snapshot_pids), fill_value=-1, dtype=INDEX)
 
     herons_idx = order[
         insertion_idx[matched]
@@ -322,8 +320,6 @@ def read_halo_particles(catalogue_path: Path) -> tuple[np.ndarray, ...]:
 def read_halo_properties(catalogue_path: Path) -> HeronsCatalogue:
     """
     Returns a HeronsCatalogue filled with the relevant parameters from the file.
-
-    NOTE: n_bound == 0 for orphan particles and is not filtered here.
     """
     with h5py.File(catalogue_path, "r") as cat:
         subhaloes = cat["Subhalos"]
@@ -332,14 +328,12 @@ def read_halo_properties(catalogue_path: Path) -> HeronsCatalogue:
         host_halo_ids = subhaloes["HostHaloId"][:]  # this is the FOFGroupID, per their docs
         nested_parent_track_id = subhaloes["NestedParentTrackId"][:]
         depth = subhaloes["Depth"][:]
-        n_bound = subhaloes["Nbound"][:]
 
     herons_catalogue = HeronsCatalogue(
         track_ids=track_ids,
         host_halo_ids=host_halo_ids,
         nested_parent_track_id=nested_parent_track_id,
         depth=depth,
-        n_bound=n_bound,
     )
 
     return herons_catalogue

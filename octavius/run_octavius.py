@@ -10,8 +10,10 @@ from typing import TYPE_CHECKING, Generator
 
 if TYPE_CHECKING:
     from mpi4py import MPI
-    from .data_management import SnapshotReader, RankPackedData, RedistributionMap
+    from .data_management import RankPackedData
+    from .snapshot_io import SnapshotReader
     from .external_halo_sources import SubhaloInformation
+    from ._core.mpi import RedistributionMap
 
 # default libraries
 from pathlib import Path
@@ -39,7 +41,6 @@ from .data_management import (
     Internals,
     OctaviusConstants,
     OctaviusConfig,
-    build_reader,
     build_galaxy_store,
     build_halo_store,
     build_particle_stores,
@@ -53,7 +54,6 @@ from .data_management import (
     assign_haloes_to_ranks,
     reduce_halo_member_counts,
     generate_slabs,
-    redistribute_data,
     assign_local_subhaloes,
     construct_membership_arrays,
     pack_rank_data,
@@ -61,6 +61,8 @@ from .data_management import (
     write_catalogue,
     write_catalogue_headers,
 )
+from .snapshot_io import build_reader
+from .snapshot_io.dataset_selections import RankSelection, build_rank_selection
 from .external_halo_sources import (
     HaloAssignments,
     build_halo_source,
@@ -80,6 +82,8 @@ from .lightcone import build_lightcone
 from .log import configure_logger, get_logger, clean_logs, instantiation_message, output_summary, BANNER
 from .utils import repack_catalogue
 from .version import __version__
+from ._core.datasets import ID, INDEX
+from ._core.mpi import redistribute_data
 
 # internal filepaths
 CONFIG_PATH = Path(__file__).parent / "config.yaml"  # development config
@@ -209,6 +213,7 @@ def execute_pipeline(
     reader: SnapshotReader,
     halo_assignments: HaloAssignments,
     global_subhalo_info: SubhaloInformation,
+    selection: RankSelection,
     timings: dict[str, float],
 ) -> RankPackedData:
     """
@@ -231,7 +236,11 @@ def execute_pipeline(
     if config.stages.get("find_galaxies", True):
         with timer("Load FOF6D columns", timings=timings):
             load_stage_columns(
-                particles=particles, reader=reader, stage=internals.stages["find_galaxies"], config=config
+                particles=particles,
+                reader=reader,
+                stage=internals.stages["find_galaxies"],
+                config=config,
+                selection=selection,
             )
         with timer("Find Galaxies", timings=timings):
             fof6d_result = find_galaxies(particles=particles, simulation=sim, config=config, constants=constants)
@@ -243,7 +252,7 @@ def execute_pipeline(
 
     else:  # other functions have guards built for no galaxies so we set IDs equal to the sentinel value
         for ptype in particles:
-            particles[ptype]["GalID"] = np.full(particles[ptype].n_particles, -1, dtype=np.int64)
+            particles[ptype]["GalID"] = np.full(particles[ptype].n_particles, -1, dtype=ID)
         fof6d_result = FOF6DResult.empty()
 
     with timer("Initialise group data structures", timings=timings):
@@ -293,15 +302,12 @@ def execute_pipeline(
 
     for stage_idx, stage in enumerate(ordered_stages):
         with timer(f"Load {stage.name} data", timings=timings):
-            load_stage_columns(particles=particles, reader=reader, stage=stage, config=config)
+            load_stage_columns(particles=particles, reader=reader, stage=stage, config=config, selection=selection)
         with timer(f"Run {stage.name}", timings=timings):
             stage_dispatch[stage.name](simulation_data=simulation_data, config=config)
         release_stage_columns(particles=particles, current_idx=stage_idx, ordered_stages=ordered_stages)
 
-    if reader.global_indices is not None:
-        particle_indices = reader.global_indices
-    else:
-        particle_indices = {ptype: np.arange(len(particles[ptype]), dtype=np.int64) for ptype in particles}
+    particle_indices = selection.global_indices
 
     with timer("Save data", timings=timings):
         membership_arrays = construct_membership_arrays(
@@ -405,7 +411,7 @@ def analyse_snapshot(
             )
             original_halo_ids = all_halo_assignments.original_field_ids
         halo_to_rank_length = len(halo_to_rank)
-        assert halo_to_rank.dtype == np.int64, (
+        assert halo_to_rank.dtype == INDEX, (  # (64-bit)
             "Bcast is receiving wrong dtype (bit corruption)."
         )  # broadcasting is done on assumption it deals with 64-bit data
 
@@ -420,7 +426,7 @@ def analyse_snapshot(
         logger.info("Rank halo allocations broadcast successfully.")
 
         if rank != 0:
-            halo_to_rank = np.empty(halo_to_rank_length, dtype=np.int64)  # malloc
+            halo_to_rank = np.empty(halo_to_rank_length, dtype=INDEX)  # malloc
 
         comm.Bcast(halo_to_rank, root=0)  # capital B broadcast for halo_to_rank
         subhalo_info = (
@@ -448,12 +454,6 @@ def analyse_snapshot(
             slabs=slabs, comm=None, global_subhalo_ids=all_halo_assignments.sub_ids
         )
 
-    # optionally store the halo IDs in the snapshot, so later runs need not find them again
-    provenance = halo_source.snapshot_attributes()
-    if config.write_halo_ids and provenance is not None:
-        with timer("Write halo IDs to snapshot", timings=timings):
-            reader.write_halo_ids(field_ids=field_ids, slabs=slabs, comm=comm, attributes=provenance)
-
     # ranks determine the mapping from their slab to other ranks, and the mask for their own allocation of their slab
     masks: dict[str, np.ndarray] = {}
     maps: dict[str, RedistributionMap] = {}
@@ -473,9 +473,8 @@ def analyse_snapshot(
         original_field_ids=original_halo_ids,
     )
 
-    reader.set_maps(  # store this info on the reader for reading datasets
-        slabs=slabs, masks=masks, maps=maps, comm=comm
-    )
+    # make a selection for for reading datasets
+    selection = build_rank_selection(slabs=slabs, masks=masks, maps=maps, comm=comm)
 
     # readers now know where all the data goes, so clear rank 0's HaloID allocation
     all_halo_assignments = None
@@ -490,8 +489,10 @@ def analyse_snapshot(
         reader=reader,
         halo_assignments=rank_halo_assignments,
         global_subhalo_info=subhalo_info,
+        selection=selection,
         timings=timings,
     )
+    reader.handler.close()  # close the snapshot file
 
     catalogue_path = output_catalogue_path(snapshot_path=config.snapshot_path, output_dir=config.output_dir)
 
@@ -570,7 +571,7 @@ def _count_catalogue_groups(catalogue_path: Path) -> tuple[int, int, int]:
     """
     with h5py.File(catalogue_path, "r") as f:
         n_galaxies = len(f["galaxy_data/membership/field_halo_index"]) if "galaxy_data" in f else 0
-        depth = f["halo_data/membership/depth"][...] if "halo_data" in f else np.zeros(0, dtype=np.int64)
+        depth = f["halo_data/membership/depth"][...] if "halo_data" in f else np.zeros(0, dtype=INDEX)
 
     n_field_haloes = int(np.sum(depth == 0))
     return n_galaxies, n_field_haloes, len(depth) - n_field_haloes
@@ -640,7 +641,10 @@ def main() -> None:
             raise ValueError("Please provide a snapshot path.")
         if config.output_dir is None:
             raise ValueError("Please provide an output directory path.")
-        if config.halo_id_source not in ("SNAPSHOT", "FOF", "SNAP_OR_FOF") and config.halo_catalogue_path is None:
+        if (
+            config.halo_id_source not in ("SNAPSHOT", "FOF", "SNAP_OR_FOF", "OCTAVIUS")
+            and config.halo_catalogue_path is None
+        ):
             raise ValueError(
                 f"{config.halo_id_source} also requires a catalogue containing ID assignments to be specified in 'halo_catalogue_path'."
             )

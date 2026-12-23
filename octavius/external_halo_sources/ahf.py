@@ -19,7 +19,7 @@ loadtxt is hard-coded to the structure of an AHF catalogue, and the structure of
 from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
-    from ..data_management import SnapshotReader
+    from ..snapshot_io import SnapshotReader
     from mpi4py.MPI import Comm
 
 # default libraries
@@ -42,6 +42,7 @@ from .halo_data_structures import (
     apply_lookup,
 )
 from ..log import get_logger
+from .._core.datasets import ID, INDEX
 
 logger = get_logger()
 
@@ -95,19 +96,19 @@ class AHFHaloSource(HaloSource):
 
         is_field = parent_indices == -1
 
-        field_lookup = np.full(len(raw_ahf_ids), fill_value=-1, dtype=np.int64)
-        field_lookup[is_field] = np.arange(is_field.sum(), dtype=np.int64)
+        field_lookup = np.full(len(raw_ahf_ids), fill_value=-1, dtype=INDEX)
+        field_lookup[is_field] = np.arange(is_field.sum(), dtype=INDEX)
 
-        sub_lookup = np.full(len(raw_ahf_ids), fill_value=-1, dtype=np.int64)
-        sub_lookup[~is_field] = np.arange((~is_field).sum(), dtype=np.int64)
+        sub_lookup = np.full(len(raw_ahf_ids), fill_value=-1, dtype=INDEX)
+        sub_lookup[~is_field] = np.arange((~is_field).sum(), dtype=INDEX)
 
         # rediscover raw IDs for progenitor matching
         field_mask = field_lookup != -1
-        original_field_ids = np.empty(shape=field_mask.sum(), dtype=np.int64)  # int64 is very important here
+        original_field_ids = np.empty(shape=field_mask.sum(), dtype=ID)  # int64 is very important here
         original_field_ids[field_lookup[field_mask]] = raw_ahf_ids[field_mask]
 
         sub_mask = sub_lookup != -1
-        original_sub_ids = np.empty(shape=sub_mask.sum(), dtype=np.int64)  # int64 is very important here
+        original_sub_ids = np.empty(shape=sub_mask.sum(), dtype=ID)  # int64 is very important here
         original_sub_ids[sub_lookup[sub_mask]] = raw_ahf_ids[sub_mask]
 
         catalogue = AHFCatalogue(
@@ -129,7 +130,7 @@ class AHFHaloSource(HaloSource):
         Parses AHF_particles and deduplicates inclusive membership.
         Returns (unique_particle_ids, deepest_catalogue_indices), sorted by unique_pids.
         """
-        particles_array = np.loadtxt(self.particles_path, skiprows=1, dtype=np.int64)
+        particles_array = np.loadtxt(self.particles_path, skiprows=1, dtype=INDEX)
         depths = self._haloes_catalogue.depths
 
         pids, halo_indices = parse_ahf_particles(ahf_particle_array=particles_array, n_haloes=len(depths))
@@ -151,7 +152,7 @@ class AHFHaloSource(HaloSource):
         subhalo_assignments: dict[str, np.ndarray] = {}
 
         for ptype in ptypes:
-            snapshot_pids = self.reader.read_particle_ids(ptype=ptype)
+            snapshot_pids = self.reader.read_particle_ids(ptype=ptype, selection=slice(None))
 
             positional_hids, positional_subhids = match_ahf_particle_ids(
                 snapshot_pids=snapshot_pids,
@@ -207,9 +208,8 @@ class AHFHaloSource(HaloSource):
         return SubhaloInformation(
             host_field_ids=host_halo_ids,
             parent_index=parent_index,
-            global_index=np.arange(sub_mask.sum(), dtype=np.int64),
+            global_index=np.arange(sub_mask.sum(), dtype=INDEX),
             depth=catalogue.depths[sub_mask],
-            n_bound=catalogue.n_particles[sub_mask],
             original_sub_ids=catalogue.original_sub_ids,
         )
 
@@ -248,13 +248,13 @@ class AHFHaloSource(HaloSource):
         )
 
 
-def parse_ahf_haloes(ahf_haloes_path: Path) -> tuple[np.ndarray, ...]:
+def parse_ahf_haloes(ahf_haloes_path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Parses a .AHF_haloes file, returning a tuple of (ahf_ids, raw_host_ids, n_particles) (all raw AHF data).
     """
     #  col0=ID, col1=hostHalo, col4=n_particles; includes a header; tab-delimited
     ahf_ids, raw_host_ids, n_particles = np.loadtxt(
-        fname=ahf_haloes_path, dtype=np.int64, usecols=[0, 1, 4], skiprows=1, delimiter="\t", unpack=True
+        fname=ahf_haloes_path, dtype=ID, usecols=[0, 1, 4], skiprows=1, delimiter="\t", unpack=True
     )
 
     return ahf_ids, raw_host_ids, n_particles
@@ -268,8 +268,8 @@ def parse_ahf_particles(ahf_particle_array: np.ndarray, n_haloes: int) -> tuple[
     """
     n_particles = len(ahf_particle_array) - n_haloes
 
-    pids = np.empty(n_particles, dtype=np.int64)
-    halo_indices = np.empty(n_particles, dtype=np.int64)
+    pids = np.empty(n_particles, dtype=ID)
+    halo_indices = np.empty(n_particles, dtype=ID)
 
     current_halo = -1
     write_idx = 0
@@ -313,7 +313,7 @@ def deduplicate_ahf_particles(
     sorted_halo_indices = halo_indices[sort_order]
 
     # sort is depth-first; therefore, the final appearance of a particle is its deepest assignment
-    last_appearance = np.empty(shape=len(sorted_pids), dtype=np.bool_)
+    last_appearance = np.empty(shape=len(sorted_pids), dtype=np.bool)
     last_appearance[-1] = True
     last_appearance[:-1] = sorted_pids[:-1] != sorted_pids[1:]
 
@@ -340,8 +340,8 @@ def match_ahf_particle_ids(
     )  # prevent OOB when max(snapshot_pids) > max(ahf_pids)
     matched = unique_ahf_pids[insertion_idx] == snapshot_pids  # indices into AHF particle IDs which match
 
-    aligned_field_ids = np.full(shape=len(snapshot_pids), fill_value=-1, dtype=np.int64)
-    aligned_sub_ids = np.full(shape=len(snapshot_pids), fill_value=-1, dtype=np.int64)
+    aligned_field_ids = np.full(shape=len(snapshot_pids), fill_value=-1, dtype=ID)
+    aligned_sub_ids = np.full(shape=len(snapshot_pids), fill_value=-1, dtype=ID)
 
     matched_insertion = insertion_idx[matched]
     deepest = deepest_catalogue_indices[matched_insertion]
@@ -360,7 +360,7 @@ def remap_ahf_ids(ahf_ids: np.ndarray, raw_host_ids: np.ndarray) -> np.ndarray:
     sort_order = np.argsort(ahf_ids, stable=True)
     sorted_ids = ahf_ids[sort_order]
     is_field = raw_host_ids == 0
-    parent_indices = np.full(len(ahf_ids), fill_value=-1, dtype=np.int64)
+    parent_indices = np.full(len(ahf_ids), fill_value=-1, dtype=INDEX)
 
     insertion_idx = np.searchsorted(
         sorted_ids, raw_host_ids[~is_field]
@@ -376,7 +376,7 @@ def compute_field_index(parent_ids: np.ndarray) -> np.ndarray:
     Follows the same logic as compute_depths but instead returns the index of the field halo.
     """
     n_haloes = len(parent_ids)
-    field_index = np.empty(n_haloes, dtype=np.int64)
+    field_index = np.empty(n_haloes, dtype=INDEX)
 
     for halo_idx in range(n_haloes):
         current = halo_idx

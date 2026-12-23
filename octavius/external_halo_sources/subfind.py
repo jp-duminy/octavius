@@ -9,7 +9,7 @@ which applies to TNG (at the moment).
 from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
-    from ..data_management import SnapshotReader
+    from ..snapshot_io import SnapshotReader
     from mpi4py.MPI import Comm
 
 # default libraries
@@ -24,6 +24,7 @@ from numba import njit
 # internal imports
 from .halo_data_structures import HaloSource, HaloAssignments, SubhaloInformation, distribute_ids, compute_depths
 from ..log import get_logger
+from .._core.datasets import ID, INDEX
 
 logger = get_logger()
 
@@ -62,14 +63,14 @@ class SubfindHaloSource(HaloSource):
         """
         with h5py.File(self.catalogue_path, "r") as f:
             group = f["Group"]
-            group_len_ptype = group["GroupLenType"][:].astype(np.int64)
-            group_first_sub = group["GroupFirstSub"][:].astype(np.int64)
-            group_n_subs = group["GroupNsubs"][:].astype(np.int64)
+            group_len_ptype = group["GroupLenType"][:].astype(INDEX)
+            group_first_sub = group["GroupFirstSub"][:].astype(INDEX)
+            group_n_subs = group["GroupNsubs"][:].astype(INDEX)
 
             subhalo = f["Subhalo"]
-            sub_len_ptype = subhalo["SubhaloLenType"][:].astype(np.int64)
-            sub_gr_nr = subhalo["SubhaloGrNr"][:].astype(np.int64)
-            sub_parent = subhalo["SubhaloParent"][:].astype(np.int64)
+            sub_len_ptype = subhalo["SubhaloLenType"][:].astype(INDEX)
+            sub_gr_nr = subhalo["SubhaloGrNr"][:].astype(INDEX)
+            sub_parent = subhalo["SubhaloParent"][:].astype(INDEX)
 
         catalogue = SubfindCatalogue(
             group_len_ptype=group_len_ptype,
@@ -99,11 +100,11 @@ class SubfindHaloSource(HaloSource):
 
         # map from global index to index after sub masking
         sub_mask = depths >= 1
-        sub_lookup = np.full(len(depths), fill_value=-1, dtype=np.int64)
-        sub_lookup[sub_mask] = np.arange(sub_mask.sum(), dtype=np.int64)
+        sub_lookup = np.full(len(depths), fill_value=-1, dtype=INDEX)
+        sub_lookup[sub_mask] = np.arange(sub_mask.sum(), dtype=INDEX)
 
         n_field_haloes = len(self._catalogue.group_first_sub)
-        original_field_ids = np.arange(n_field_haloes, dtype=np.int64)
+        original_field_ids = np.arange(n_field_haloes, dtype=ID)
 
         for ptype in ptypes:
             ptype_int = self.ptype_column_map[ptype]
@@ -146,7 +147,6 @@ class SubfindHaloSource(HaloSource):
         """
         Read subhalo properties (also dependent on snapshot indexing) from SUBFIND catalogue.
         """
-        n_bound = np.sum(self._catalogue.sub_len_ptype, axis=1)  # avoid ptype axis
         global_parents = local_to_global_parent(
             sub_parent=self._catalogue.sub_parent,
             group_first_sub=self._catalogue.group_first_sub,
@@ -156,8 +156,8 @@ class SubfindHaloSource(HaloSource):
         sub_mask = depths >= 1  # from compute_depths, depth 0 is a field
 
         # build lookup for only subhaloes
-        sub_lookup = np.full(len(depths), fill_value=-1, dtype=np.int64)
-        sub_lookup[sub_mask] = np.arange(sub_mask.sum(), dtype=np.int64)
+        sub_lookup = np.full(len(depths), fill_value=-1, dtype=INDEX)
+        sub_lookup[sub_mask] = np.arange(sub_mask.sum(), dtype=INDEX)
 
         parent_index = np.where(
             global_parents[sub_mask] < 0,
@@ -166,14 +166,13 @@ class SubfindHaloSource(HaloSource):
         )
 
         n_subhaloes = np.sum(sub_mask)
-        original_sub_ids = np.arange(len(depths), dtype=np.int64)[sub_mask]
+        original_sub_ids = np.arange(len(depths), dtype=ID)[sub_mask]
 
         subhalo_info = SubhaloInformation(
             host_field_ids=self._catalogue.sub_gr_nr[sub_mask],
             parent_index=parent_index,
             depth=depths[sub_mask],
-            n_bound=n_bound[sub_mask],
-            global_index=np.arange(n_subhaloes, dtype=np.int64),
+            global_index=np.arange(n_subhaloes, dtype=INDEX),
             original_sub_ids=original_sub_ids,
         )
 
@@ -229,8 +228,8 @@ def reconstruct_membership(
     - sub_ids: local sub IDs
     """
     # allocations
-    field_ids = np.full(shape=n_particles, fill_value=-1, dtype=np.int64)
-    sub_ids = np.full(shape=n_particles, fill_value=-1, dtype=np.int64)
+    field_ids = np.full(shape=n_particles, fill_value=-1, dtype=ID)
+    sub_ids = np.full(shape=n_particles, fill_value=-1, dtype=ID)
 
     position = 0  # global position
     # NOTE: the subfind catalogue uses the same format as us for membership so this is just offset slicing
@@ -264,7 +263,7 @@ def local_to_global_parent(
     - global_parents: mapping from index in the subhalo group to its global FOF parent
     """
     n_subhaloes = len(sub_parent)
-    global_parents = np.full(shape=n_subhaloes, fill_value=-1, dtype=np.int64)
+    global_parents = np.full(shape=n_subhaloes, fill_value=-1, dtype=INDEX)
 
     for s in range(n_subhaloes):
         g = sub_gr_number[s]

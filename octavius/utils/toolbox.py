@@ -90,7 +90,6 @@ def generate_test_catalogue(
         simulation_type="SWIFT-KIARA",
         halo_id_source="SNAPSHOT",
         min_dm_per_halo=0,
-        min_dm_per_halo_to_store=None,  # filled in from min_dm_per_halo again
         compress_catalogue=False,  # a tiny file; h5repack also fails on its empty gas membership datasets
         min_stars_per_galaxy=2,
         b=1.5,

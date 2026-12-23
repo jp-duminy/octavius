@@ -9,7 +9,7 @@ by moxha (with yt, pyXSIM and SOXS), which is only imported when they are reques
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ..data_management import SnapshotReader
+    from ..snapshot_io import SnapshotReader
 
 # default libraries
 from dataclasses import dataclass
@@ -19,10 +19,11 @@ import numpy as np
 from numba import njit, prange
 
 # internal imports
-from ..data_management import CODE_UNITS
-from ..data_management.conventions import element_fraction_name
+from .._core import DATASET_REGISTRY
+from .._core.elements import element_fraction_name
 from ..data_management.parallel_reading import split_slab
-from ..utils.helpers import unwrap_positions
+from .._core.pbcs import unwrap_positions
+from ..snapshot_io.dataset_selections import RankSelection
 from ..log import get_logger
 
 logger = get_logger()
@@ -97,26 +98,6 @@ def _flag_within_radius(positions: np.ndarray, centre: np.ndarray, radius: float
     return within
 
 
-def find_particles_within_radius(reader: SnapshotReader, ptype: str, centre: np.ndarray, radius: float) -> np.ndarray:
-    """
-    Searches the whole snapshot, a slab at a time, for the particles of one type within radius of centre (both in
-    comoving kpc). Returns the sorted snapshot indices of the particles found.
-
-    AI-generated: claude-opus-5-5
-    """
-    n_particles = reader.particle_counts[ptype]
-    boxsize = reader.simulation_attributes.boxsize
-    n_slabs = max(1, int(np.ceil(n_particles / PARTICLES_PER_POSITION_READ)))
-
-    found = []
-    for slab in split_slab(slice(0, n_particles), n_slabs):
-        positions = reader.read_full_dataset(ptype=ptype, dataset="pos", slab=slab)
-        within = _flag_within_radius(positions=positions, centre=centre, radius=radius, boxsize=boxsize)
-        found.append(slab.start + np.flatnonzero(within))
-
-    return np.concatenate(found).astype(np.int64)
-
-
 def readable_xray_columns(reader: SnapshotReader) -> list[str]:
     """
     The gas quantities to read: the required ones, plus the optional ones and element fractions in the snapshot.
@@ -126,28 +107,40 @@ def readable_xray_columns(reader: SnapshotReader) -> list[str]:
     optional = OPTIONAL_XRAY_GAS_COLUMNS + [element_fraction_name(symbol) for symbol in reader.available_elements]
 
     # check the reader's maps first, since has_dataset warns about quantities that the reader does not define at all
-    defined = [name for name in optional if name in reader.dataset_map or name in reader.derived_columns]
+    defined = [name for name in optional if name in reader.dataset_map or ("gas", name) in reader.derived_columns]
 
     return XRAY_GAS_COLUMNS + [name for name in defined if reader.has_dataset(ptype="gas", dataset=name)]
 
 
-def read_physical_columns(
-    reader: SnapshotReader, ptype: str, columns: list[str], snapshot_indices: np.ndarray, centre: np.ndarray
+def get_data_within_radius(
+    reader: SnapshotReader, ptype: str, columns: list[str], centre: np.ndarray, radius: float
 ) -> dict[str, np.ndarray]:
     """
-    Reads the columns of one ptype for the given (sorted) snapshot indices and converts them to physical units, with
-    positions unwrapped around centre (comoving kpc). Returns the columns keyed by Octavius name.
-
-    AI-generated: claude-opus-5-5
+    Reads the data within the specified `radius` from `centre` assuming a reordered snapshot.
     """
-    scale_factor = reader.simulation_attributes.scale_factor
+    n_particles = reader.particle_counts[ptype]
+    boxsize = reader.simulation_attributes.boxsize
+    n_slabs = max(1, int(np.ceil(n_particles / PARTICLES_PER_POSITION_READ)))
 
-    data = reader.read_requested_columns(ptype=ptype, datasets=columns, sorted_snapshot_indices=snapshot_indices)
-    reader.subset_indices = None  # do not leave the reader restricted to these particles
+    found = [reader.read_datasets(ptype, columns, slice(0, 0))]  # empty columns, in case nothing is in range
+    for slab in split_slab(slice(0, n_particles), n_slabs):
+        positions = reader.read_dataset(ptype, "pos", slab)
+        within = _flag_within_radius(positions=positions, centre=centre, radius=radius, boxsize=boxsize)
+        if np.any(within):
+            selection = RankSelection(
+                slabs={ptype: slab}, masks={ptype: within}, maps=None, comm=None, global_indices={}
+            )
+            found.append(reader.read_datasets(ptype, columns, selection))
 
-    unwrap_positions(positions=data["pos"], centre=centre, boxsize=reader.simulation_attributes.boxsize)
+    return {name: np.concatenate([data[name] for data in found]) for name in columns}
 
-    for name in columns:
-        data[name] *= scale_factor ** CODE_UNITS[name].a_exponent  # comoving to physical
 
-    return data
+def convert_to_physical(data: dict[str, np.ndarray], reader: SnapshotReader, centre: np.ndarray) -> None:
+    """
+    Helper for converting in-place from comoving to physical.
+    """
+    simulation = reader.simulation_attributes
+    unwrap_positions(positions=data["pos"], centre=centre, boxsize=simulation.boxsize)
+
+    for name, values in data.items():
+        values *= simulation.scale_factor ** DATASET_REGISTRY[name].a_exponent  # in place

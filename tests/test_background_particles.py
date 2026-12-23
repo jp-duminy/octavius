@@ -73,14 +73,17 @@ def test_count_background_particles(tmp_path: Path) -> None:
     distances = radius[halo] * np.array([0.1, 0.5, 0.9, 1.5, 3.0])
     boxsize = analyser._reader.simulation_attributes.boxsize
     planted = np.mod(centres[halo] + directions * distances[:, None], boxsize)
+    code_units_per_snapshot_unit = analyser._reader._unit_conversion_factor("pos", "PartType1", "Coordinates")
+    analyser._reader.handler.close()
 
     with h5py.File(snapshot_path, "r+") as f:
         coordinates = f["PartType1/Coordinates"]
-        code_units_per_snapshot_unit = analyser._reader._unit_conversion_factor(dataset="pos", hdf5_dataset=coordinates)
         background = f.create_group("PartType2")
         background.create_dataset("Coordinates", data=planted / code_units_per_snapshot_unit)
         for key, value in coordinates.attrs.items():
             background["Coordinates"].attrs[key] = value
+
+    analyser = build_analyser(catalogue=catalogue)
 
     assert analyser.count_background_particles(halo_indices=halo, radius="r200m") == 3
     np.testing.assert_array_equal(

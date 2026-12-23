@@ -46,14 +46,14 @@ def test_flag_within_radius() -> None:
     np.testing.assert_array_equal(within, [True, True, False, False])
 
 
-def test_get_xray_gas(mock_catalogue: h5py.File) -> None:
+def test_get_xray_gas(mock_catalogue: h5py.File, reordered_snapshot: Path) -> None:
     """
     Checks the gas read around a halo against reading the whole snapshot, and its conversion to physical units.
 
     AI-generated: claude-opus-5-5
     """
     cat = load_catalogue(Path(mock_catalogue.filename))
-    analyser = build_analyser(catalogue=cat)
+    analyser = build_analyser(catalogue=cat, snapshot_path=reordered_snapshot)
     reader = analyser._reader
     scale_factor = reader.simulation_attributes.scale_factor
     boxsize = reader.simulation_attributes.boxsize
@@ -61,7 +61,7 @@ def test_get_xray_gas(mock_catalogue: h5py.File) -> None:
     gas = analyser.get_xray_gas(halo_index=0, radius_factor=5.0)
 
     # count the gas within the sphere by brute force over the whole snapshot (comoving code units)
-    all_positions = reader.read_full_dataset(ptype="gas", dataset="pos")
+    all_positions = reader.read_dataset("gas", "pos", selection=slice(None))
     offsets = all_positions - gas.centre / scale_factor
     offsets -= boxsize * np.round(offsets / boxsize)
     distances = np.sqrt(np.sum(offsets**2, axis=1))
@@ -84,7 +84,7 @@ def test_get_xray_gas(mock_catalogue: h5py.File) -> None:
     cat.close()
 
 
-def test_xray_dataset(mock_catalogue: h5py.File) -> None:
+def test_xray_dataset(mock_catalogue: h5py.File, reordered_snapshot: Path) -> None:
     """
     Checks the yt dataset handed to moxha holds the gas and the total mass that octavius read.
 
@@ -94,7 +94,7 @@ def test_xray_dataset(mock_catalogue: h5py.File) -> None:
     from octavius.xray.xray_observations import dataset_from_xray_gas
 
     cat = load_catalogue(Path(mock_catalogue.filename))
-    analyser = build_analyser(catalogue=cat)
+    analyser = build_analyser(catalogue=cat, snapshot_path=reordered_snapshot)
     gas = analyser.get_xray_gas(halo_index=0, region="halo")
 
     if gas.n_particles > 0:

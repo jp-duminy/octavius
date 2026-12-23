@@ -36,7 +36,7 @@
 - **Halo naming:** a field halo is a halo with no immediate parent. HaloID refers to a particle's field halo ID; SubhaloID refers to its lowest-level subhalo ID. The in-betweens are matched using the `SubhaloInformation` dataclass. Galaxies have both a parent halo, which can be a subhalo, and a field halo; these are equal if its immediate parent is a field halo. Galaxies __always__ belong to a halo.
 - **Keyword arguments:** it is a general convention to pass keyword arguments, as `numba` does not accept the dataclasses directly. This is encouraged but positional arguments are acceptable, especially for smaller functions.
 - **Domain decomposition:** MPI parallelisation for the pipeline is over haloes as a unit of work rather than spatial, so a field halo, its subhalos and galaxies are always on the same rank. PBC unwrapping is then done via minimum image.
-- **Helper functions:** prefix helper functions with an underscore (_) and check utils/helpers.py for safe division and PBC handling.
+- **Helper functions:** prefix helper functions with an underscore (_) and check _core for safe division/MPI/numerical stability functions.
 - **Variable names:** try to use more descriptive variable names and avoid one or two-letter variables
 - **Module docstrings:** for each file, include a module-level docstring describing what it contains and does.
 - **Task tags:** add task tags (usually TODO, FIXME, and NOTE) where warranted for users with TODO highlights on.

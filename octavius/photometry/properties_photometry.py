@@ -16,6 +16,8 @@ import numpy as np
 from astropy import units as u
 
 # internal imports
+from .._core import DATASET_REGISTRY
+from .._core.rotations import build_rotation_matrices
 from .dust_curves import (
     atten_calzetti,
     atten_conroy,
@@ -40,14 +42,22 @@ from .photometry_helpers import (
 from .photometry_tables import read_photometry_table
 from .grain_optics import grain_bin_materials, grain_opacities
 from .photometry_computations import compute_photometric_properties
-from ..data_management import CODE_UNITS
-from ..utils import guarded_divide
+from .._core.arithmetic import guarded_divide
 from ..log import get_logger
+from .._core.datasets import INDEX
 
 logger = get_logger()
 
 
-def run_photometry(simulation_data: SimulationData, config: OctaviusConfig) -> None:
+# NOTE: photometry has a different signature to the other run functions
+# since they're optional, everything works out; I nonetheless tried a bunch of
+# other hacky methods to avoid this.
+def run_photometry(
+    simulation_data: SimulationData,
+    config: OctaviusConfig,
+    keep_spectra: bool = False,
+    orientation: str | np.ndarray | None = None,
+) -> None:
     """
     Top-level executor for photometry.
     """
@@ -62,7 +72,7 @@ def run_photometry(simulation_data: SimulationData, config: OctaviusConfig) -> N
     kernel_table = build_interpolation_table(
         n_bins=config.interpolation_bins, kernel_type=KERNEL_INT_MAP[config.kernel_type]
     )
-    los_axis = LOS_AXIS_MAP[config.viewing_axis]
+    los_axis = LOS_AXIS_MAP["Z"] if isinstance(orientation, str) else LOS_AXIS_MAP[config.viewing_axis]
 
     # construct dust curves
     wavelengths = photometry_table.wavelengths
@@ -177,14 +187,14 @@ def run_photometry(simulation_data: SimulationData, config: OctaviusConfig) -> N
             n_cloud_wavelengths=config.cloud_wavelength_points,
         )
     else:
-        cloud_index = np.zeros(shape=0, dtype=np.int64)
+        cloud_index = np.zeros(shape=0, dtype=INDEX)
         cloud_columns = np.zeros(shape=(0, 0), dtype=np.float32)
-        cloud_interp_idx = np.zeros(shape=n_wavelengths, dtype=np.int64)
+        cloud_interp_idx = np.zeros(shape=n_wavelengths, dtype=INDEX)
         cloud_interp_weight = np.zeros(shape=n_wavelengths, dtype=np.float64)
 
     if use_dust:
         dust_mass = gas["dust_mass"]
-        dust_metallicity = np.ones(shape=len(gas), dtype=np.float64)
+        dust_metallicity = np.ones_like(dust_mass)
         logger.debug("Using dust from snapshot.")
     else:
         dust_mass = gas["mass"]
@@ -213,11 +223,10 @@ def run_photometry(simulation_data: SimulationData, config: OctaviusConfig) -> N
         metallicities=photometry_table.metallicities,
     )
 
-    if "_rotation_matrices" in galaxies.columns:
-        use_rotation = True
-        rotation_matrices = galaxies["_rotation_matrices"]
+    use_rotation = orientation is not None
+    if use_rotation:
+        rotation_matrices = build_rotation_matrices(galaxies["L_baryon"], orientation)
     else:
-        use_rotation = False
         rotation_matrices = np.zeros((0, 3, 3))
 
     phot_constants = PhotometryConstants(
@@ -234,7 +243,7 @@ def run_photometry(simulation_data: SimulationData, config: OctaviusConfig) -> N
         use_grain_bins=use_grain_bins,
         use_two_phase=use_two_phase,
         use_rotation=use_rotation,
-        keep_spectra=config._keep_spectra,  # use for standalone photometry only
+        keep_spectra=keep_spectra,
         rotation_matrices=rotation_matrices,
     )
 
@@ -298,7 +307,7 @@ def run_photometry(simulation_data: SimulationData, config: OctaviusConfig) -> N
     results["beta"] = beta
     results["beta_nodust"] = beta_nodust
 
-    if config._keep_spectra:
+    if keep_spectra:
         results["spectra"] = spectra_dust
         results["spectra_nodust"] = spectra_nodust
 
@@ -314,7 +323,7 @@ def _prepare_galaxy_quantities(galaxies: GroupStore, Z_sun: float) -> tuple[np.n
     - gal_ssfr: specific ssfr of galaxies in log10(Gyr**-1)
     - gal_Z: sfr-weighted galaxy metallicity in log10(dimensionless)
     """
-    ssfr_to_gyr_inv = (CODE_UNITS["sfr"].unit / CODE_UNITS["mass"].unit).to(u.Gyr**-1)
+    ssfr_to_gyr_inv = (DATASET_REGISTRY["sfr"].unit / DATASET_REGISTRY["mass"].unit).to(u.Gyr**-1)
 
     ssfr_gyr = guarded_divide(
         numerator=(galaxies["sfr"] * ssfr_to_gyr_inv),
@@ -512,7 +521,7 @@ def _prepare_two_phase(
     log_cloud_wavelengths = np.linspace(log_wavelengths[0], log_wavelengths[-1], n_cloud_wavelengths)
     interp_idx = np.clip(
         np.searchsorted(log_cloud_wavelengths, log_wavelengths, side="right") - 1, 0, n_cloud_wavelengths - 2
-    ).astype(np.int64)
+    ).astype(INDEX)
     interp_weight = np.clip(
         (log_wavelengths - log_cloud_wavelengths[interp_idx])
         / (log_cloud_wavelengths[interp_idx + 1] - log_cloud_wavelengths[interp_idx]),
@@ -540,7 +549,7 @@ def _prepare_two_phase(
 
     warm_masses = grain_masses.copy()
     warm_masses[cloudy] = warm.astype(grain_masses.dtype)
-    cloud_index = np.full(len(rho), -1, dtype=np.int64)
+    cloud_index = np.full(len(rho), -1, dtype=INDEX)
     cloud_index[cloudy] = np.arange(len(cloudy))
 
     if dust.sum() > 0.0:

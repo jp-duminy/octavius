@@ -2,6 +2,7 @@ from .pack_catalogue_data import (
     construct_membership_arrays as construct_membership_arrays,
     write_catalogue_headers as write_catalogue_headers,
     pack_rank_data as pack_rank_data,
+    write_config as write_config,
     RankPackedData as RankPackedData,
 )
 from .parallel_writing import (
@@ -16,10 +17,6 @@ from .data_structures import (
     build_halo_store as build_halo_store,
     build_particle_stores as build_particle_stores,
 )
-from .snapshot_readers import (
-    SnapshotReader as SnapshotReader,
-    build_reader as build_reader,
-)
 from .pipeline_management import (
     PipelineStage as PipelineStage,
     Internals as Internals,
@@ -30,21 +27,17 @@ from .pipeline_management import (
     validate_stage_requirements as validate_stage_requirements,
 )
 from .conventions import (
-    CODE_UNITS as CODE_UNITS,
-    DTYPES as DTYPES,
     OctaviusConstants as OctaviusConstants,
     OctaviusConfig as OctaviusConfig,
     output_catalogue_path as output_catalogue_path,
 )
 from .parallel_reading import (
-    RedistributionMap as RedistributionMap,
     generate_rank_halo_assignments as generate_rank_halo_assignments,
     assign_haloes_to_ranks as assign_haloes_to_ranks,
     reduce_halo_member_counts as reduce_halo_member_counts,
     assign_local_subhaloes as assign_local_subhaloes,
     generate_slabs as generate_slabs,
     build_redistribution_map as build_redistribution_map,
-    redistribute_data as redistribute_data,
 )
 
 from .csr import (

@@ -33,7 +33,8 @@ from .output_validation import (
     validate_mass_budget,
     check_for_nans,
 )
-from octavius.utils import build_analyser, load_catalogue
+from octavius.utils import load_catalogue
+from octavius.analyser import build_analyser
 
 CONFIG_PATH = Path(__file__).parent.parent.parent / "config.yaml"
 INTERNALS_PATH = Path(__file__).parent.parent.parent / "octavius" / "internals.yaml"
@@ -217,6 +218,14 @@ def validate_standalone_analysis(
     """
     cat = load_catalogue(catalogue_path=catalogue)
     analyser = build_analyser(snapshot_path=snapshot_path, catalogue=cat, config=config)
+    temporary_snapshot = config.output_dir / f"validation_reordered_{snapshot_path.name}"
+
+    # do the reordering if not done
+    if not analyser._is_reordered:
+        temporary_snapshot.unlink(missing_ok=True)
+        analyser.reorder_snapshot(reordered_path=temporary_snapshot)
+        analyser = build_analyser(snapshot_path=temporary_snapshot, catalogue=cat, config=config)
+
     rng = np.random.default_rng(seed=SEED)
 
     random_gal_idx = np.sort(rng.choice(cat.n_galaxies, size=5, replace=False))
@@ -270,6 +279,9 @@ def validate_standalone_analysis(
         edge_on = analyser.compute_photometry(group_indices=random_gal_idx, orientation="side-on")
 
         assert not np.allclose(face_on["mag_app_v"], edge_on["mag_app_v"]), "Rotated photometry has no effect."
+
+    analyser._reader.handler.close()
+    temporary_snapshot.unlink(missing_ok=True)
 
 
 @contextmanager

@@ -1,7 +1,8 @@
 """
 
-This file can be thought of as a backend warehouse. It contains code units, dtypes,
-snapshot unit conversions and physical constants. Also defines the snapshot reader.
+This file can be thought of as a backend warehouse.
+
+# TODO: move the config and constants to the new modules.
 
 """
 
@@ -20,6 +21,7 @@ from astropy.cosmology import FLRW
 import numpy as np
 
 # internal imports
+from .._core import DATASET_REGISTRY
 from ..log import get_logger
 
 logger = get_logger()
@@ -41,13 +43,13 @@ CONFIG_FIELDS = frozenset(
 )
 FILEPATHS = frozenset({"snapshot_path", "output_dir", "halo_catalogue_path", "photometry_table_path"})
 VALID_SIM_TYPES = frozenset({"SIMBA", "SIMBA-C", "SWIFT-KIARA", "SWIFT-EAGLE", "SWIFT-COLIBRE", "TNG"})
-VALID_HALO_CATS = frozenset({"SNAPSHOT", "AHF", "HBT-HERONS", "SUBFIND", "FOF", "SNAP_OR_FOF"})
-FOF_HALO_SOURCES = frozenset({"FOF", "SNAP_OR_FOF"})  # sources which may run the built-in FOF halo finder
+VALID_HALO_CATS = frozenset({"SNAPSHOT", "AHF", "HBT-HERONS", "SUBFIND", "FOF", "SNAP_OR_FOF", "OCTAVIUS"})
 VALID_HALO_CENTRES = frozenset({"MIN_POT", "COM", "SHRINKING_SPHERE"})
 VALID_EXT_LAWS = frozenset(
     {"COMPOSITE", "POWER_LAW", "CARDELLI", "CONROY", "CALZETTI", "MIX_CALZ_MW", "SMC", "LMC", "GRAIN_BINS"}
 )
 VALID_KERNELS = frozenset(["CUBIC", "QUINTIC"])
+VALID_FLOATS = frozenset(["SINGLE", "DOUBLE"])
 VALID_DUST_PHASES = frozenset({"UNIFORM", "TWO_PHASE"})
 VALID_VIEW_AXES = frozenset({"X", "Y", "Z"})
 BARYONIC_PTYPES = frozenset({"gas", "star", "bh"})
@@ -62,6 +64,7 @@ ALWAYS_POSITIVE = frozenset(
         "clouds_per_particle",
         "cloud_wavelength_points",
         "aperture_size",
+        "particles_per_chunk",
         "virial_factors",
         "sfr_massive_star_fraction",
         "jet_bh_mass_min",
@@ -87,9 +90,9 @@ VALID_ENTRIES: dict[str, frozenset[str]] = {
 }
 
 VALID_COMBOS: dict[str, frozenset[str]] = {
-    "SWIFT": frozenset({"AHF", "SNAPSHOT", "HBT-HERONS", "FOF", "SNAP_OR_FOF"}),
-    "SIMBA": frozenset({"AHF", "SNAPSHOT", "FOF", "SNAP_OR_FOF"}),
-    "TNG": frozenset({"SUBFIND", "FOF"}),
+    "SWIFT": frozenset({"AHF", "SNAPSHOT", "HBT-HERONS", "FOF", "SNAP_OR_FOF", "OCTAVIUS"}),
+    "SIMBA": frozenset({"AHF", "SNAPSHOT", "FOF", "SNAP_OR_FOF", "OCTAVIUS"}),
+    "TNG": frozenset({"SUBFIND", "FOF", "OCTAVIUS"}),
 }
 
 
@@ -106,14 +109,16 @@ class OctaviusConfig:
     Notes
     -----
 
-    - 'halo_b' is the linking length of the built-in FOF halo finder (halo_id_source: FOF), in units of the mean DM interparticle separation. This is usually set to 0.2.
-    - 'halo_linking_length_ckpc' and 'linking_length_ckpc' (fof6d) optionally set the FOF halo and galaxy linking lengths directly in comoving kpc, overriding 'halo_b' and 'b'. They are needed for zoom simulations, where the mean interparticle separation from the box size and particle count is far larger than the high-resolution spacing.
-    - 'halo_attach_ptypes' lists the baryonic ptypes which the FOF halo finder attaches to haloes (all of them if None); unlisted ptypes are given no halo.
-    - 'write_halo_ids' writes the FOF HaloIDs back into the snapshot (in its own halo ID dataset), so later runs can use halo_id_source: SNAPSHOT or SNAP_OR_FOF instead of repeating the halo finding.
-    - 'min_dm_per_halo_to_store' is the smallest halo (in DM particles) written to the snapshot with write_halo_ids; it defaults to min_dm_per_halo and may only be lower, so later runs can lower min_dm_per_halo. The analysis itself always uses min_dm_per_halo.
+    - 'halo_b' is the linking length of the built-in FOF halo finder (halo_id_source: FOF), in units of the mean
+        DM interparticle separation. This is usually set to 0.2.
+    - 'halo_linking_length_ckpc' and 'linking_length_ckpc' (fof6d) optionally set the FOF halo and galaxy linking
+        lengths directly in comoving kpc, overriding 'halo_b' and 'b'. They are needed for zoom simulations, where the
+        mean interparticle separation from the box size and particle count is far larger than the high-resolution spacing.
     - FRAD is the radiative efficiency (in the accretion formula, usually 0.1).
     - MU is the mean molecular weight (in the virial scaling formulae, usually 0.6)
-    - n_io_chunks does not represent chunking through the full pipeline, rather, chunking on reading datasets. This is to alleviate stress on filesystems from multiple ranks simultaneously requesting multi-GB reads, but in practice leaving this at 10 is fine.
+    - n_io_chunks does not represent chunking through the full pipeline, rather, chunking on reading datasets.
+        This is to alleviate stress on filesystems from multiple ranks simultaneously requesting multi-GB reads, but
+        in practice leaving this at 10 is fine.
     """
 
     # NOTE: since config is frozen (immutable) the dicts (default mutable) must be created with field(default_factory)
@@ -125,7 +130,9 @@ class OctaviusConfig:
     halo_id_source: str
     cores_per_rank: int
 
+    precision: str = "DOUBLE"
     n_io_chunks: int = 10
+    particles_per_chunk: int = 50_000_000  # for analyser
     stages: dict[str, bool] = field(
         default_factory=lambda: {
             "find_galaxies": True,
@@ -180,8 +187,6 @@ class OctaviusConfig:
     halo_b: float = 0.2
     halo_linking_length_ckpc: float | None = None  # None means halo_b * mean DM interparticle separation
     halo_attach_ptypes: list[str] | None = None  # None attaches all baryonic ptypes
-    write_halo_ids: bool = False
-    min_dm_per_halo_to_store: int | None = None  # None means min_dm_per_halo
 
     bands: list[str] = field(default_factory=lambda: ["all"])
     extinction_law: str = "COMPOSITE"
@@ -196,7 +201,6 @@ class OctaviusConfig:
     kernel_type: str = "CUBIC"
     power_law_alpha: float = 1.0
     split_age: float = 0.01
-    _keep_spectra: bool = False  # used for standalone photometry, not in YAML file
 
     lx_bands: list[list[float]] = field(default_factory=lambda: [[0.5, 2.0]])  # keV: catalogue and spectral-fit bands
     lx_frame: str = "REST"  # spectral fits; REST: emitted between the energies (K-corrected); OBSERVED: observed
@@ -281,20 +285,6 @@ class OctaviusConfig:
                 f"'{self.halo_id_source}' is not currently supported for '{self.simulation_type}'; "
                 f"please select from {', '.join(sorted(valid_sources))}."
             )
-
-        if self.write_halo_ids and self.halo_id_source not in FOF_HALO_SOURCES:
-            raise ValueError(
-                f"'write_halo_ids' only applies to FOF halo finding, not halo_id_source '{self.halo_id_source}'."
-            )
-        if self.min_dm_per_halo_to_store is None:
-            object.__setattr__(self, "min_dm_per_halo_to_store", self.min_dm_per_halo)
-        if not 0 <= self.min_dm_per_halo_to_store <= self.min_dm_per_halo:
-            raise ValueError(
-                f"'min_dm_per_halo_to_store' ({self.min_dm_per_halo_to_store}) must be between 0 and "
-                f"'min_dm_per_halo' ({self.min_dm_per_halo})."
-            )
-        if self.write_halo_ids and sim_prefix == "TNG":
-            raise ValueError("'write_halo_ids' is not supported for TNG, whose snapshots have no halo ID datasets.")
 
         # without a photometry table of their own, users get the Chabrier (2003) IMF table shipped with Octavius
         if self.stages.get("photometry", False) and self.photometry_table_path is None:
@@ -543,146 +533,6 @@ class SimulationAttributes:
     dust_grain_density: float | None = None  # g/cm^3, the simulation's grain material density
 
 
-@dataclass(frozen=True, slots=True)
-class DatasetUnits:
-    """
-    Astropy unit with the a_exponent baked in; SWIFT cares not for h factors and we divide them out in GIZMO, so we omit it.
-    """
-
-    unit: u.UnitBase
-    a_exponent: int = 0
-
-
-# TODO: combine CODE_UNITS and DTYPES into one central abstraction
-CODE_UNITS = {
-    "pos": DatasetUnits(unit=u.kpc, a_exponent=1),  # kpc * a
-    "vel": DatasetUnits(unit=(u.km / u.s)),  # peculiar
-    "potential": DatasetUnits(unit=u.km**2 / u.s**2),  # (km/s)**2
-    "mass": DatasetUnits(unit=u.M_sun),  # solar masses
-    "mass_HI": DatasetUnits(unit=u.M_sun),  # solar masses
-    "mass_H2": DatasetUnits(unit=u.M_sun),  # solar masses
-    "dust_mass": DatasetUnits(unit=(u.M_sun)),  # solar masses
-    "dust_masses_carbonaceous": DatasetUnits(unit=(u.M_sun)),  # solar masses per grain-size bin
-    "dust_masses_silicate": DatasetUnits(unit=(u.M_sun)),
-    "dust_aromatic_fraction": DatasetUnits(unit=u.dimensionless_unscaled),  # aromatic share of the carbon dust (KIARA)
-    "dust_mass_fractions": DatasetUnits(unit=(u.dimensionless_unscaled)),
-    "subgrid_cold_fraction": DatasetUnits(unit=u.dimensionless_unscaled),  # cold-phase mass fraction (KIARA)
-    "subgrid_density": DatasetUnits(unit=(u.g / u.cm**3)),  # physical CGS density of the cold phase (KIARA)
-    "species_HI": DatasetUnits(unit=u.dimensionless_unscaled),
-    "species_H2": DatasetUnits(unit=u.dimensionless_unscaled),
-    "HI_abundance": DatasetUnits(unit=u.dimensionless_unscaled),
-    "H2_fraction": DatasetUnits(unit=u.dimensionless_unscaled),
-    "internal_energy": DatasetUnits(unit=(u.cm**2 / u.s**2)),  # CGS
-    "temperature": DatasetUnits(unit=u.K),  # kelvin
-    "metallicity": DatasetUnits(unit=u.dimensionless_unscaled),  # dimensionless
-    "age": DatasetUnits(unit=u.Gyr),
-    "rho": DatasetUnits(unit=(u.g / u.cm**3)),  # CGS
-    "rhocrit": DatasetUnits(unit=(u.M_sun / u.kpc**3)),
-    "helium_fraction": DatasetUnits(unit=u.dimensionless_unscaled),
-    "electron_abundance": DatasetUnits(unit=u.dimensionless_unscaled),
-    "sfr": DatasetUnits(unit=(u.M_sun / u.yr)),  # solar masses/yr
-    "bhmass": DatasetUnits(unit=u.M_sun),  # solar masses
-    "bhmdot": DatasetUnits(unit=(u.M_sun / u.yr)),  # solar masses/yr
-    "smoothing_length": DatasetUnits(unit=u.kpc, a_exponent=1),  # ckpc
-    "wind_delay_time": DatasetUnits(unit=u.Gyr),  # time left as a decoupled wind particle (0 if not a wind)
-}
-
-# element symbols keyed by their full names (as SWIFT names its element columns), up to germanium to cover Chem5
-ELEMENT_SYMBOLS = {
-    "Hydrogen": "H",
-    "Helium": "He",
-    "Lithium": "Li",
-    "Beryllium": "Be",
-    "Boron": "B",
-    "Carbon": "C",
-    "Nitrogen": "N",
-    "Oxygen": "O",
-    "Fluorine": "F",
-    "Neon": "Ne",
-    "Sodium": "Na",
-    "Magnesium": "Mg",
-    "Aluminium": "Al",
-    "Aluminum": "Al",
-    "Silicon": "Si",
-    "Phosphorus": "P",
-    "Sulfur": "S",
-    "Sulphur": "S",
-    "Chlorine": "Cl",
-    "Argon": "Ar",
-    "Potassium": "K",
-    "Calcium": "Ca",
-    "Scandium": "Sc",
-    "Titanium": "Ti",
-    "Vanadium": "V",
-    "Chromium": "Cr",
-    "Manganese": "Mn",
-    "Iron": "Fe",
-    "Cobalt": "Co",
-    "Nickel": "Ni",
-    "Copper": "Cu",
-    "Zinc": "Zn",
-    "Gallium": "Ga",
-    "Germanium": "Ge",
-}
-
-
-def element_fraction_name(symbol: str) -> str:
-    """
-    Returns the Octavius name of the mass fraction of an element (e.g. 'O' -> 'fraction_O').
-
-    AI-generated: claude-opus-5-5
-    """
-    return f"fraction_{symbol}"
-
-
-# element mass fractions are dimensionless
-CODE_UNITS.update(
-    {
-        element_fraction_name(symbol): DatasetUnits(unit=u.dimensionless_unscaled)
-        for symbol in set(ELEMENT_SYMBOLS.values())
-    }
-)
-
-# TODO: allow particle float datasets to be dropped to 32-bit in config, hardcode ID datatypes
-DTYPES = {
-    "particle_id": np.int64,
-    "ptype": np.int8,  # this allows up to 256 ptypes
-    # NOTE: quantities requiring 64-bit precision
-    "pos": np.float64,
-    "vel": np.float64,
-    "mass": np.float64,
-    "dust_mass": np.float64,
-    "dust_masses_carbonaceous": np.float32,  # (n_gas, n_bins): float32 keeps the 2D bins light
-    "dust_masses_silicate": np.float32,
-    "dust_aromatic_fraction": np.float32,
-    "subgrid_cold_fraction": np.float64,
-    "subgrid_density": np.float64,
-    "rho": np.float64,
-    "internal_energy": np.float64,
-    "sfr": np.float64,
-    "metallicity": np.float64,
-    "mass_HI": np.float64,
-    "mass_H2": np.float64,
-    "potential": np.float64,
-    "age": np.float64,
-    "bhmass": np.float64,
-    "bhmdot": np.float64,
-    "smoothing_length": np.float64,
-    "wind_delay_time": np.float64,
-    # NOTE: external halo readers (AHF) sometimes store absurdly large integers for HIDs
-    "HaloID": np.int64,
-    "GalID": np.int64,
-    "parent_halo": np.int64,
-    "ngas": np.int32,  # largest halo in simba had 19mil particles; this should suffice
-    "nstar": np.int32,
-    "ndm": np.int32,
-    "nbh": np.int32,
-    "csr_offsets": np.int64,
-    "csr_lengths": np.int32,  # same justification as for nparticles
-    "csr_indices": np.int64,
-}
-
-
 # FIXME: currently pinned to default GIZMO only
 def gadget_unit_conversion_factor(dataset: str, h: float, a: float) -> float:
     """
@@ -698,21 +548,16 @@ def gadget_unit_conversion_factor(dataset: str, h: float, a: float) -> float:
         "rho": (1e10 * u.M_sun * h**2 / (u.kpc**3 * a**3)),
         "internal_energy": (u.km**2 / u.s**2),
         "sfr": (u.M_sun / u.yr),
-        "metallicity": (u.dimensionless_unscaled),
-        "fHI": (u.dimensionless_unscaled),
-        "fH2": (u.dimensionless_unscaled),
         "age": (u.Gyr),
         "bhmass": (1e10 * u.M_sun / h),
         "bhmdot": (1e10 * u.M_sun / (h * u.kpc / (u.km / u.s))),
-        "helium_fraction": (u.dimensionless_unscaled),
-        "electron_abundance": (u.dimensionless_unscaled),
         "dust_mass": (1e10 * u.M_sun / h),
         "smoothing_length": (u.kpc * a / h),
         "wind_delay_time": (u.kpc / (u.km / u.s) / h),  # GIZMO code time unit
     }
 
     snap_unit = conversions[dataset]
-    target = CODE_UNITS[dataset]
+    target = DATASET_REGISTRY[dataset]
     target_quantity = a**target.a_exponent * target.unit
 
     factor = (

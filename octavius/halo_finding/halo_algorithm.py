@@ -15,7 +15,7 @@ pre-identified haloes to parallelise over, so the whole (periodic) box is linked
    the group containing the lowest snapshot index, so the labels are the same however the box is divided).
 5. Baryons inherit the HaloID of their nearest DM particle within the linking length (as in SWIFT).
 
-fof_halo_mpi.py runs the same kernels on a slab of the box per MPI rank; the kernels therefore take the grid's first
+find_haloes.py runs the same kernels on a slab of the box per MPI rank; the kernels therefore take the grid's first
 x-plane (x_offset) and number of x-planes (n_planes), and only wrap in x when the grid is the whole box (periodic_x).
 
 Optimisations relative to a naïve port of dispatch_fof6d:
@@ -36,14 +36,14 @@ Original FoF: Davis et al. 1985, doi: 10.1086/163168
 """
 
 # default libraries
-from collections.abc import Mapping
-from time import perf_counter
 
 # workhorses
 from numba import get_num_threads, njit, prange
 import numpy as np
 
-from .fof6d_algorithm import find_root, union
+# internal imports
+from .._core.union_find import union, find_root
+from .._core.datasets import ID, INDEX
 
 
 CELLS_PER_LINKING_LENGTH = np.sqrt(3.0)  # cell diagonal <= linking length, so a cell's particles are all linked
@@ -57,99 +57,15 @@ _ROW_OFFSETS = [
 # pairs are symmetric, so linking visits the half stencil (dx, dy, dz) > (0, 0, 0): every dz for rows (dx, dy) > (0, 0)
 # and only dz > 0 in the cell's own row. Stored as (dx, dy, lowest dz) per row.
 HALF_ROWS = np.array(
-    [(dx, dy, -STENCIL_REACH) for dx, dy in _ROW_OFFSETS if (dx, dy) > (0, 0)] + [(0, 0, 1)], dtype=np.int64
+    [(dx, dy, -STENCIL_REACH) for dx, dy in _ROW_OFFSETS if (dx, dy) > (0, 0)] + [(0, 0, 1)], dtype=INDEX
 )
 
 # for nearest-neighbour searches: rows ordered by their minimum squared separation (in cell units) from the cell, so
 # the search can stop once no closer particle is possible
 _ROW_GAPS_SQ = [max(abs(dx) - 1, 0) ** 2 + max(abs(dy) - 1, 0) ** 2 for dx, dy in _ROW_OFFSETS]
 _NEAREST_FIRST = np.argsort(_ROW_GAPS_SQ, kind="stable")
-FULL_ROWS = np.array(_ROW_OFFSETS, dtype=np.int64)[_NEAREST_FIRST]
+FULL_ROWS = np.array(_ROW_OFFSETS, dtype=INDEX)[_NEAREST_FIRST]
 FULL_ROW_GAPS_SQ = np.array(_ROW_GAPS_SQ, dtype=np.float64)[_NEAREST_FIRST]
-
-
-def find_fof_haloes(
-    dm_pos: np.ndarray,
-    boxsize: float,
-    b: float = 0.2,
-    linking_length: float | None = None,
-    baryon_pos: Mapping[str, np.ndarray] | None = None,
-    min_members: int = 20,
-    n_slabs: int | None = None,
-    timings: dict[str, float] | None = None,
-) -> dict[str, np.ndarray]:
-    """
-    Identifies haloes with a periodic 3D friends-of-friends on the DM particles, then attaches baryons to the halo
-    of their nearest DM particle within the linking length. Returns a dict keyed by ptype ("dm" plus every key of
-    baryon_pos) of HaloID arrays aligned with the input particle order: 0-indexed, ordered by descending DM
-    membership, with -1 for particles not in any halo.
-
-    - dm_pos: (N, 3) DM positions, in the same units as boxsize
-    - boxsize: periodic box side length
-    - b: linking length in units of the mean DM interparticle separation (ignored if linking_length is given)
-    - linking_length: explicit linking length, overriding b
-    - baryon_pos: optional mapping of ptype -> (M, 3) positions to attach to the DM haloes (read one at a time)
-    - min_members: groups with fewer DM particles than this are discarded
-    - n_slabs: number of x-slabs to link in parallel; defaults to 8 per thread for load balancing
-    - timings: optional dict which is filled with the wall time (s) of each step
-    """
-    timings = {} if timings is None else timings
-    t0 = perf_counter()
-
-    dm_pos = np.ascontiguousarray(dm_pos, dtype=np.float64)
-    n_dm = len(dm_pos)
-
-    if linking_length is None:
-        linking_length = b * boxsize / np.cbrt(n_dm)
-    n_cells_per_dim = cells_per_dimension(boxsize=boxsize, linking_length=linking_length)
-
-    sort_order, sorted_pos, cell_offsets, unique_cells, row_offsets = build_periodic_cell_list(
-        pos=dm_pos, boxsize=boxsize, n_cells_per_dim=n_cells_per_dim
-    )
-    timings["cell grid"] = perf_counter() - t0
-
-    t0 = perf_counter()
-    parents = link_haloes(
-        positions=sorted_pos,
-        cell_offsets=cell_offsets,
-        unique_cells=unique_cells,
-        row_offsets=row_offsets,
-        n_cells_per_dim=n_cells_per_dim,
-        boxsize=boxsize,
-        linking_length=linking_length,
-        slab_bounds=thread_slab_bounds(n_planes=n_cells_per_dim, n_slabs=n_slabs),
-        x_offset=0,
-        periodic_x=True,
-    )
-    labels_sorted = label_groups(parents=parents, min_members=min_members, tiebreak=sort_order)
-    del parents
-
-    halo_ids = {"dm": np.empty(n_dm, dtype=np.int64)}
-    halo_ids["dm"][sort_order] = labels_sorted
-    del sort_order
-    timings["linking"] = perf_counter() - t0
-
-    t0 = perf_counter()
-    for ptype, pos in (baryon_pos or {}).items():
-        halo_ids[ptype] = attach_to_nearest_dm(
-            positions=gather_wrapped_positions(  # wrap so minimum image is exact
-                pos=pos, order=np.arange(len(pos)), boxsize=boxsize
-            ),
-            dm_positions=sorted_pos,
-            dm_labels=labels_sorted,
-            cell_offsets=cell_offsets,
-            unique_cells=unique_cells,
-            row_offsets=row_offsets,
-            n_cells_per_dim=n_cells_per_dim,
-            boxsize=boxsize,
-            linking_length=linking_length,
-            x_offset=0,
-            n_planes=n_cells_per_dim,
-            periodic_x=True,
-        )
-    timings["attaching baryons"] = perf_counter() - t0
-
-    return halo_ids
 
 
 def cells_per_dimension(boxsize: float, linking_length: float) -> int:
@@ -174,7 +90,7 @@ def thread_slab_bounds(n_planes: int, n_slabs: int | None = None) -> np.ndarray:
         n_slabs = 8 * get_num_threads()
     n_slabs = max(1, min(n_slabs, n_planes // STENCIL_REACH))
 
-    return np.linspace(0, n_planes, n_slabs + 1).astype(np.int64)
+    return np.linspace(0, n_planes, n_slabs + 1).astype(INDEX)
 
 
 def build_periodic_cell_list(
@@ -203,7 +119,7 @@ def build_periodic_cell_list(
     flat_cell_idx = flat_cell_idx[sort_order]
 
     changes = np.flatnonzero(flat_cell_idx[1:] != flat_cell_idx[:-1]) + 1
-    cell_offsets = np.empty(len(changes) + 2, dtype=np.int64)
+    cell_offsets = np.empty(len(changes) + 2, dtype=INDEX)
     cell_offsets[0] = 0
     cell_offsets[1:-1] = changes
     cell_offsets[-1] = len(pos)
@@ -212,7 +128,7 @@ def build_periodic_cell_list(
 
     sorted_pos = gather_wrapped_positions(pos=pos, order=sort_order, boxsize=boxsize)
 
-    row_starts = np.arange(n_planes * n_cells_per_dim + 1, dtype=np.int64) * n_cells_per_dim
+    row_starts = np.arange(n_planes * n_cells_per_dim + 1, dtype=INDEX) * n_cells_per_dim
     row_offsets = np.searchsorted(unique_cells, row_starts)
 
     return sort_order, sorted_pos, cell_offsets, unique_cells, row_offsets
@@ -242,7 +158,7 @@ def compute_flat_cell_indices(pos: np.ndarray, boxsize: float, n_cells_per_dim: 
     cell coordinate counted from plane x_offset (wrapping).
     """
     n_particles = len(pos)
-    flat_cell_idx = np.empty(n_particles, dtype=np.int64)
+    flat_cell_idx = np.empty(n_particles, dtype=INDEX)
 
     for i in prange(n_particles):
         cx = _local_plane(pos[i, 0], boxsize, n_cells_per_dim, x_offset)
@@ -258,7 +174,7 @@ def compute_cell_planes(pos: np.ndarray, boxsize: float, n_cells_per_dim: int) -
     """
     Returns the (global) x cell coordinate of each particle, i.e. which x-plane of cells it lies in.
     """
-    planes = np.empty(len(pos), dtype=np.int64)
+    planes = np.empty(len(pos), dtype=INDEX)
 
     for i in prange(len(pos)):
         planes[i] = _periodic_cell_coordinate(pos[i, 0], boxsize, n_cells_per_dim)
@@ -288,7 +204,7 @@ def link_haloes(
     """
     n_particles = len(positions)
     n_cells = len(unique_cells)
-    parents = np.empty(n_particles, dtype=np.int64)
+    parents = np.empty(n_particles, dtype=INDEX)
     rank = np.zeros(n_particles, dtype=np.int8)
     linking_length_sq = linking_length**2
     plane_size = n_cells_per_dim * n_cells_per_dim
@@ -532,7 +448,7 @@ def _particles_near_cell(
     centre[1] = ((cell_id // n_cells_per_dim) % n_cells_per_dim + 0.5) * cell_size
     centre[2] = (cell_id % n_cells_per_dim + 0.5) * cell_size
 
-    near = np.empty(end - start, dtype=np.int64)
+    near = np.empty(end - start, dtype=INDEX)
     n_near = 0
     for i in range(start, end):
         gap_sq = 0.0
@@ -562,7 +478,7 @@ def label_groups(parents: np.ndarray, min_members: int, tiebreak: np.ndarray) ->
     roots = roots[np.lexsort((first_member[roots], -lookup[roots]))]  # largest first
 
     lookup[:] = -1  # reuse the buffer as the root -> HaloID map
-    lookup[roots] = np.arange(len(roots), dtype=np.int64)
+    lookup[roots] = np.arange(len(roots), dtype=INDEX)
 
     return lookup[parents]
 
@@ -572,7 +488,7 @@ def min_per_root(parents: np.ndarray, values: np.ndarray, mask: np.ndarray) -> n
     """
     Returns, indexed by root, the smallest value over each group's masked members (int64 max if it has none).
     """
-    out = np.full(len(parents), np.iinfo(np.int64).max, dtype=np.int64)
+    out = np.full(len(parents), np.iinfo(INDEX).max, dtype=INDEX)
     for i in range(len(parents)):
         if mask[i] and values[i] < out[parents[i]]:
             out[parents[i]] = values[i]
@@ -602,7 +518,7 @@ def attach_to_nearest_dm(
     Returns the HaloID of each particle's nearest DM particle within the linking length, or -1 if there is none.
     """
     n_particles = len(positions)
-    halo_ids = np.full(n_particles, -1, dtype=np.int64)
+    halo_ids = np.full(n_particles, -1, dtype=ID)
     linking_length_sq = linking_length**2
     cell_size_sq = (boxsize / n_cells_per_dim) ** 2
     for i in prange(n_particles):

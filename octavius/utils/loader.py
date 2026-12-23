@@ -16,13 +16,14 @@ import astropy.units as u
 
 # internal imports
 from ..version import CATALOGUE_VERSION
+from .._core.datasets import INDEX
 
 
 def load_catalogue(
     catalogue_path: Path | str,
 ) -> OctaviusCatalogue:
     """
-    Load an Octavius catalogue, returning an OctaviusCatalogue object which contains an
+    Load an Octavius catalogue, returning an `OctaviusCatalogue` object which contains an
     object-oriented interface for working with Octavius catalogues.
 
     Parameters
@@ -510,7 +511,7 @@ class GroupCollection:
             raise ValueError(f"{ptype} is not in the catalogue ptypes: {valid_ptypes}")
 
         single_group = np.ndim(group_index) == 0
-        group_indices = np.atleast_1d(np.asarray(group_index, dtype=np.int64))
+        group_indices = np.atleast_1d(np.asarray(group_index, dtype=INDEX))
 
         if np.any(group_indices < 0) or np.any(group_indices >= self._n_groups):
             raise IndexError(f"Indices must lie in [0, {self._n_groups}): {self._n_groups} groups exist.")
@@ -526,7 +527,7 @@ class GroupCollection:
         starts = all_offsets[group_indices]
         ends = all_offsets[group_indices + 1]
 
-        new_offsets = np.zeros(len(group_indices) + 1, dtype=np.int64)
+        new_offsets = np.zeros(len(group_indices) + 1, dtype=INDEX)
         np.cumsum(ends - starts, out=new_offsets[1:])
 
         particle_indices = np.empty(new_offsets[-1], dtype=indices.dtype)

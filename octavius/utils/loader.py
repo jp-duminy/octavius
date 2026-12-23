@@ -23,7 +23,7 @@ def load_catalogue(
     catalogue_path: Path | str,
 ) -> OctaviusCatalogue:
     """
-    Load an Octavius catalogue, returning an OctaviusCatalogue object which contains an
+    Load an Octavius catalogue, returning an `OctaviusCatalogue` object which contains an
     object-oriented interface for working with Octavius catalogues.
 
     Parameters

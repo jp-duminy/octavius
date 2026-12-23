@@ -76,13 +76,14 @@ def reorder_snapshot(
     """
 
     # some basic user errors
-    if replace and output_path is not None:
+    if replace == (output_path is not None):
         raise ValueError(
             "The replace and output_path arguments are mutually exclusive, please provide one or the other."
         )
-    if replace:
-        output_path = reader.snapshot_path.resolve()  # find symlinks
-    elif output_path.exists():
+    # find symlinks and make sure we're dealing with a path object
+    output_path = reader.snapshot_path.resolve() if replace else Path(output_path)
+
+    if not replace and output_path.exists():
         raise FileExistsError(f"{output_path} already exists.")
 
     verify_catalogue_matches(reader=reader, catalogue=catalogue)

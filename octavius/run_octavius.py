@@ -492,6 +492,7 @@ def analyse_snapshot(
         selection=selection,
         timings=timings,
     )
+    reader.handler.close()  # close the snapshot file
 
     catalogue_path = output_catalogue_path(snapshot_path=config.snapshot_path, output_dir=config.output_dir)
 

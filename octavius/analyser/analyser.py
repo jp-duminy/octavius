@@ -206,6 +206,8 @@ class OctaviusAnalyser:
         the new file is fully consistent with the old. By selecting `replace`, the original snapshot will be replaced
         once more consistency checks will be performed, irreversibly deleting it.
 
+        Once you have reordered a snapshot, you must build a new `OctaviusAnalyser` for it.
+
         Parameters
         -----------
         reordered_path: pathlib.Path or None
@@ -217,6 +219,7 @@ class OctaviusAnalyser:
         -------
         output_path: pathlib.Path
             The `Path` object of the new, reordered snapshot.
+
         """
         path = None
         if self.is_root:

@@ -26,6 +26,13 @@ class IOHandler:
     def __init__(self, snapshot_path: Path, n_io_chunks: int) -> None:
         self.snapshot_path = snapshot_path
         self.n_io_chunks = n_io_chunks
+        self.snapshot = h5py.File(snapshot_path, "r")
+
+    def close(self) -> None:
+        """
+        Closes the file handle. I think h5py does this anyway.
+        """
+        self.snapshot.close()
 
     def read_slab(
         self,
@@ -38,36 +45,31 @@ class IOHandler:
         """
         Reads and returns an array corresponding to the requested `slab` of a HDF5 dataset (goes `group` -> `name`).
         """
-        with h5py.File(self.snapshot_path, "r") as snapshot:
-            return _read_slab(snapshot[group][name], slab, self.n_io_chunks, column=column, dtype=dtype)
+        return _read_slab(self.snapshot[group][name], slab, self.n_io_chunks, column=column, dtype=dtype)
 
     def read_attributes(self, group: str, name: str | None = None) -> dict[str, Any]:
         """
         Returns a dict of group/dataset attrs.
         """
-        with h5py.File(self.snapshot_path, "r") as snapshot:
-            return dict(snapshot[_hdf5_path(group, name)].attrs)
+        return dict(self.snapshot[_hdf5_path(group, name)].attrs)
 
     def has_path(self, group: str, name: str | None = None) -> bool:
         """
-        Returns a `bool` indicating whether the snapshot has a group/dataset path.
+        Returns a `bool` indicating whether the self.snapshot has a group/dataset path.
         """
-        with h5py.File(self.snapshot_path, "r") as snapshot:
-            return _hdf5_path(group, name) in snapshot
+        return _hdf5_path(group, name) in self.snapshot
 
     def dataset_shape(self, group: str, name: str) -> tuple[int, int]:
         """
         Returns the shape of a dataset.
         """
-        with h5py.File(self.snapshot_path, "r") as snapshot:
-            return snapshot[group][name].shape
+        return self.snapshot[group][name].shape
 
     def dataset_names(self, group: str) -> list[str]:
         """
         Returns a list of names of all datasets in the group.
         """
-        with h5py.File(self.snapshot_path, "r") as snapshot:
-            return list(snapshot[group]) if group in snapshot else []
+        return list(self.snapshot[group]) if group in self.snapshot else []
 
 
 def _read_slab(

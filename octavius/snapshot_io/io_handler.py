@@ -15,6 +15,10 @@ import numpy as np
 # internal imports
 from ..data_management.parallel_reading import split_slab
 
+# for a rank reading more than this many bytes, use n_io_chunks
+# this is mainly for the analyser where we could do lots of little reads
+MAX_READ = 2e8
+
 
 class IOHandler:
     """
@@ -91,6 +95,7 @@ def _read_slab(
     col_shape = () if column is not None else hdf5_dataset.shape[1:]
     target_dtype = hdf5_dataset.dtype if dtype is None else dtype
     values = np.empty((n_rows,) + col_shape, dtype=target_dtype)  # malloc here, fill in loop
+    n_io_chunks = n_io_chunks if values.nbytes > MAX_READ else 1
 
     # np.s_ is a poorly-named but useful helper for making slices (required for h5py read_direct())
     destination = values if column is None else values.reshape(-1, 1)  # make 2D for column-specified datasets

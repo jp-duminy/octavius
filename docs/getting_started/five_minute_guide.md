@@ -23,6 +23,7 @@ The Octavius Analyser package for post-catalogue analysis may require additional
 Octavius currently supports a variety of snapshot formats and corresponding halo catalogues. Currently, the [SWIFT ecosystem](https://swift.strw.leidenuniv.nl/) is well-supported, as are [SIMBA](https://arxiv.org/abs/1901.10203) snapshots. Provisional support currently exists for [IllustrisTNG](https://www.tng-project.org/).
 
 [HBT-HERONS](https://hbt-herons.strw.leidenuniv.nl/), [AHF](https://arxiv.org/abs/0904.3662), and [SUBFIND](https://www.tng-project.org/data/docs/specifications/#sec2b) catalogues are supported with full hierarchy mapping and inclusive properties. If a snapshot has no halo assignments at all, `FOF` runs a built-in friends-of-friends halo finder instead; `SNAP_OR_FOF` does so only when the snapshot has no halo IDs.
+
 The full current list of supported formats is as follows:
 
 | Snapshot  | Halo Catalogue |

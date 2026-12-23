@@ -96,6 +96,7 @@ def build_halo_source(config: OctaviusConfig, reader: SnapshotReader) -> HaloSou
         return FOFHaloSource(
             reader=reader,
             b=config.halo_b,
+            min_members=config.min_dm_per_halo,
             linking_length=config.halo_linking_length_ckpc,
             attach_ptypes=config.halo_attach_ptypes,
         )
